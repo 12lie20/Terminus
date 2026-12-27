@@ -19,7 +19,6 @@
 		A1000000000000000000000B /* target_profile.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000011 /* target_profile.m */; };
 		A1000000000000000000000D /* zero_h18_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000015 /* zero_h18_template.hwx */; };
 		A1000000000000000000000E /* krw_api.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* krw_api.m */; };
-		A1000000000000000000000F /* krw_private.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* krw_private.m */; };
 		A1000000000000000000001D /* zero_h12_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002E /* zero_h12_template.hwx */; };
 		A1000000000000000000001E /* read_h12_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002F /* read_h12_template.hwx */; };
 		A10000000000000000000020 /* hwx_layout.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000032 /* hwx_layout.m */; };
@@ -30,6 +29,7 @@
 		A10000000000000000000025 /* grabkernel.m in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000003A /* grabkernel.m */; };
 		A10000000000000000000026 /* utils.m in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000003B /* utils.m */; };
 		A10000000000000000000027 /* partial.m in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000003F /* partial.m */; };
+		A1000000000000000000002C /* krw_socket.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000043 /* krw_socket.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -73,6 +73,8 @@
 		A20000000000000000000040 /* partial.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = partial/include/partial.h; sourceTree = "<group>"; };
 		A20000000000000000000041 /* partial_private.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = partial/include/partial_private.h; sourceTree = "<group>"; };
 		A20000000000000000000042 /* krw_api_internal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = krw_api_internal.h; sourceTree = "<group>"; };
+		A20000000000000000000043 /* krw_socket.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = krw_socket.m; sourceTree = "<group>"; };
+		A20000000000000000000044 /* krw_bulk.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = krw_bulk.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -119,6 +121,8 @@
 				A20000000000000000000042 /* krw_api_internal.h */,
 				A20000000000000000000017 /* krw_internal.h */,
 				A20000000000000000000002 /* krw.m */,
+				A20000000000000000000044 /* krw_bulk.m */,
+				A20000000000000000000043 /* krw_socket.m */,
 				A20000000000000000000031 /* hwx_layout.h */,
 				A20000000000000000000032 /* hwx_layout.m */,
 				A20000000000000000000016 /* krw_api.m */,
@@ -267,9 +271,9 @@
 			files = (
 				A10000000000000000000001 /* main.m in Sources */,
 				A10000000000000000000002 /* krw.m in Sources */,
+				A1000000000000000000002C /* krw_socket.m in Sources */,
 				A10000000000000000000020 /* hwx_layout.m in Sources */,
 				A1000000000000000000000E /* krw_api.m in Sources */,
-				A1000000000000000000000F /* krw_private.m in Sources */,
 				A10000000000000000000003 /* transport.m in Sources */,
 				A10000000000000000000022 /* kaslr_slide.c in Sources */,
 				A10000000000000000000023 /* leak.c in Sources */,

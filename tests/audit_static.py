@@ -83,17 +83,27 @@ def main() -> None:
     assert "kaslr_slide.c in Sources" in project
     assert "leak.c in Sources" in project
     assert "grabkernel.m in Sources" in project
-    assert "krw_private.m in Sources" in project
+    assert "krw_socket.m in Sources" in project
+    assert "krw_bulk.m" in project
+    assert "krw_bulk.m in Sources" not in project
+    assert "krw_private.m" in project
+    assert "krw_private.m in Sources" not in project
     assert "libkrw_conformance" not in project
 
     engine = read(KRW / "krw.m")
+    bulk = read(KRW / "krw_bulk.m")
+    socket = read(KRW / "krw_socket.m")
     transport = read(KRW / "transport.m")
     transport_header = read(KRW / "transport.h")
     readme = read(ROOT / "readme.md")
-    assert "_readPrimitive = KRWANERead" in engine
-    assert "_writePrimitive = KRWANEWrite" in engine
+    assert "_readPrimitive = KRWANEDirectRead" in engine
+    assert "_writePrimitive = KRWANEDirectWrite" in engine
+    assert "_readPrimitive = KRWBulkRead" in bulk
+    assert "_writePrimitive = KRWBulkWrite" in bulk
     assert "_readPrimitive = KRWSocketRead" in engine
     assert "_writePrimitive = KRWSocketWrite" in engine
+    assert "socketCarrierReadAtAddress" in socket
+    assert "socketCarrierWriteAtAddress" in socket
     assert "runProofWithError" not in engine
     assert "runBulkProbeWithError" not in engine
     assert "krw-relay-before.bin" not in engine

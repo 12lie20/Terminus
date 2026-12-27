@@ -161,16 +161,13 @@ int krw_deinit(void) {
     [lock lock];
     @try {
         if (gContext) {
-            if (gContext.isBulkReadSessionActive) {
-                NSError *bulkError = nil;
-                BOOL ended = [gContext endBulkReadSessionWithError:&bulkError];
-                if (!ended) {
-                    return KRWAPISetError(KRWStatusPrimitiveFailed,
-                        [NSString stringWithFormat:
-                            @"bulk cleanup before deinit failed: %@",
-                            bulkError.localizedDescription ?:
-                                @"cache-pointer cleanup failed"]);
-                }
+            NSError *bulkError = nil;
+            if (![gContext endBulkSessionIfActiveWithError:&bulkError]) {
+                return KRWAPISetError(KRWStatusPrimitiveFailed,
+                    [NSString stringWithFormat:
+                        @"bulk cleanup before deinit failed: %@",
+                        bulkError.localizedDescription ?:
+                            @"cache-pointer cleanup failed"]);
             }
             NSError *quiesceError = nil;
             if (![gContext

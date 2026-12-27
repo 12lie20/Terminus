@@ -5,8 +5,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Internal operations used by the bundled RemoteCall demo. These calls
 /// expose carrier-specific state and are not part of the stable KRW API.
 /// External users should use only `krw_kreadbuf` and `krw_kwritebuf`.
-/// A bulk session temporarily redirects one kernel statistics cache so many
-/// operations can reuse it. Begin and end must run as a matched pair.
+/// Optional acceleration for the bundled demo. The public buffer API does not
+/// require a bulk session. A session temporarily redirects one kernel
+/// statistics cache so a long read-heavy operation can reuse it. Begin and end
+/// must run as a matched pair.
 FOUNDATION_EXPORT int krw_kread_bulk_session_begin(void);
 FOUNDATION_EXPORT int krw_kread_bulk_session_end(void);
 /// Writes one aligned 8-byte value while a bulk session observes the result.
