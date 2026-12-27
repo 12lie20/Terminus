@@ -1457,7 +1457,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                 (uint32_t)(encoded >> 32));
     }
     KRWModelLoadResult *result = [_transport loadModelData:model
-        tag:@"zero" error:error];
+        operation:KRWModelOperationZero error:error];
     if (!result) return [self fail:@"zero64 transport failure" code:25 error:error];
     // The native H12 runtime graph is structurally complete, so the parser
     // returns a live program after processing the malicious PlanarMap pair.
@@ -1532,7 +1532,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     Write32(model, valueOffset + 8, (uint32_t)(value >> 32));
     Write64(model, 0x5158, 0);
     KRWModelLoadResult *result = [_transport loadModelData:model
-        tag:@"max"
+        operation:KRWModelOperationMaximum
         error:error];
     if (!result) return [self fail:@"write64_max transport failure" code:27 error:error];
     BOOL h18Completed = _profile->zeroMapCount == 2 &&
@@ -2011,7 +2011,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
 
     KRWModelLoadResult *result = [_transport loadModelData:model
-        tag:@"exact" error:error];
+        operation:KRWModelOperationExactWrite error:error];
     if (!result ||
         ![self expectedFailResult:result op:@"write64_exact" error:error]) {
         _exactScratchReady = NO;
@@ -2276,7 +2276,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
     NSError *transportError = nil;
     KRWModelLoadResult *result = [_transport loadModelData:model
-        tag:@"read"
+        operation:KRWModelOperationRead
         error:&transportError];
 
     kern_return_t copyoutReturn = KERN_FAILURE;

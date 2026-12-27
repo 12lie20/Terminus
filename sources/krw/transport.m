@@ -118,13 +118,23 @@ static BOOL KRWNeedsLegacyMPSDialectVersion(void) {
         [KRWSysctlString("kern.osversion") isEqualToString:@"24A446"];
 }
 
+static NSString *KRWModelOperationName(KRWModelOperation operation) {
+    switch (operation) {
+        case KRWModelOperationZero: return @"zero";
+        case KRWModelOperationMaximum: return @"max";
+        case KRWModelOperationExactWrite: return @"exact";
+        case KRWModelOperationRead: return @"read";
+    }
+    return nil;
+}
+
 @interface KRWModelUnloadTicket : NSObject
 @property(nonatomic, strong) id model;
 @property(nonatomic, strong) NSDictionary *options;
 @property(nonatomic, strong) NSData *data;
 @property(nonatomic, strong) NSURL *url;
 @property(nonatomic) NSUInteger sequence;
-@property(nonatomic, copy) NSString *tag;
+@property(nonatomic) KRWModelOperation operation;
 @property(nonatomic) BOOL claimed;
 @end
 
@@ -483,15 +493,17 @@ static BOOL KRWDirectLoadClonedModel(
                                                               error:nil];
                 } else {
                     failure = [NSString stringWithFormat:
-                        @"unload seq=%lu tag=%@ left handle %llu (%@)",
-                        (unsigned long)ticket.sequence, ticket.tag, handleAfter,
+                        @"unload seq=%lu operation=%@ left handle %llu (%@)",
+                        (unsigned long)ticket.sequence,
+                        KRWModelOperationName(ticket.operation), handleAfter,
                         KRWErrorChain(unloadError)];
                 }
             }
         } @catch (NSException *exception) {
             failure = [NSString stringWithFormat:
-                @"unload seq=%lu tag=%@ raised %@",
-                (unsigned long)ticket.sequence, ticket.tag,
+                @"unload seq=%lu operation=%@ raised %@",
+                (unsigned long)ticket.sequence,
+                KRWModelOperationName(ticket.operation),
                 exception.description ?: @"unknown exception"];
         } @finally {
             [condition lock];
@@ -511,14 +523,14 @@ static BOOL KRWDirectLoadClonedModel(
                                          data:(NSData *)data
                                           url:(NSURL *)url
                                      sequence:(NSUInteger)sequence
-                                          tag:(NSString *)tag {
+                                    operation:(KRWModelOperation)operation {
     KRWModelUnloadTicket *ticket = [KRWModelUnloadTicket new];
     ticket.model = model;
     ticket.options = options;
     ticket.data = data;
     ticket.url = url;
     ticket.sequence = sequence;
-    ticket.tag = tag;
+    ticket.operation = operation;
 
     NSCondition *condition = _unloadCondition;
     [condition lock];
@@ -647,15 +659,18 @@ static BOOL KRWDirectLoadClonedModel(
 }
 
 - (KRWModelLoadResult *)loadH12ClonedModelData:(NSData *)data
-                                            tag:(NSString *)tag
+                                      operation:(KRWModelOperation)operation
                                           error:(NSError **)error {
-    NSString *safeTag = [[tag componentsSeparatedByCharactersInSet:
-        [NSCharacterSet alphanumericCharacterSet].invertedSet]
-        componentsJoinedByString:@"-"];
+    NSString *operationName = KRWModelOperationName(operation);
+    if (!operationName) {
+        if (error) *error = KRWTransportError(4, @"invalid model operation");
+        return nil;
+    }
     NSString *uuid = NSUUID.UUID.UUIDString;
     NSUInteger sequence = ++_sequence;
     NSString *packageName = [NSString stringWithFormat:
-        @"%04lu-%@-%@.anepackage", (unsigned long)sequence, safeTag, uuid];
+        @"%04lu-%@-%@.anepackage", (unsigned long)sequence,
+        operationName, uuid];
     NSURL *packageURL = [_modelDirectory
         URLByAppendingPathComponent:packageName isDirectory:YES];
     NSFileManager *fileManager = NSFileManager.defaultManager;
@@ -817,7 +832,7 @@ static BOOL KRWDirectLoadClonedModel(
     if (programHandle != 0) {
         result.unloadTicket = [self scheduleUnloadModel:model
             options:options data:data url:packageURL sequence:sequence
-            tag:tag];
+            operation:operation];
     } else {
         for (id object in loadObjects) {
             KRWRemoveHeldObject(_heldObjects, object);
@@ -828,12 +843,22 @@ static BOOL KRWDirectLoadClonedModel(
 }
 
 - (KRWModelLoadResult *)loadModelData:(NSData *)data
-                                  tag:(NSString *)tag
+                            operation:(KRWModelOperation)operation
                                 error:(NSError **)error {
+    NSString *operationName = KRWModelOperationName(operation);
+    if (!data.length || !operationName) {
+        if (error) *error = KRWTransportError(
+            4, @"empty model or invalid operation");
+        return nil;
+    }
+
     NSLock *admissionLock = nil;
+    BOOL stopAfterObservedRead = NO;
     @synchronized (self) {
         if (!_started && ![self startWithError:error]) return nil;
         admissionLock = _loadAdmissionLock;
+        stopAfterObservedRead = _stopReadRetriesAfterObservedStore &&
+            operation == KRWModelOperationRead;
     }
     if (!admissionLock) {
         if (error) *error = KRWTransportError(10,
@@ -845,8 +870,7 @@ static BOOL KRWDirectLoadClonedModel(
         /* During socket setup, the read carrier can exhaust its retries if
          * earlier setup stores are still unloading. Drain them before this
          * read. Other profiles keep their original admission policy. */
-        if (_stopReadRetriesAfterObservedStore &&
-            [tag hasPrefix:@"read-"]) {
+        if (stopAfterObservedRead) {
             BOOL drained = [self
                 drainPendingUnloadsWithTimeout:KRWLoadAdmissionTimeout
                                          error:error];
@@ -855,24 +879,15 @@ static BOOL KRWDirectLoadClonedModel(
         if (![self waitForLoadCapacityWithTimeout:KRWLoadAdmissionTimeout
                                              error:error]) return nil;
         @synchronized (self) {
-            if (!data.length || !tag.length) {
-                if (error) *error = KRWTransportError(4,
-                    @"empty model or tag");
-                return nil;
-            }
-
             if (_useH12CloneTransport) {
-                return [self loadH12ClonedModelData:data tag:tag
+                return [self loadH12ClonedModelData:data operation:operation
                                              error:error];
             }
 
-            NSString *safeTag = [[tag componentsSeparatedByCharactersInSet:
-                [NSCharacterSet alphanumericCharacterSet].invertedSet]
-                componentsJoinedByString:@"-"];
             NSString *uuid = NSUUID.UUID.UUIDString;
             NSString *filename = [NSString stringWithFormat:
                 @"%04lu-%@-%@.hwx", (unsigned long)++_sequence,
-                safeTag, uuid];
+                operationName, uuid];
             NSURL *url = [_modelDirectory
                 URLByAppendingPathComponent:filename];
             NSError *writeError = nil;
@@ -926,8 +941,7 @@ static BOOL KRWDirectLoadClonedModel(
                 // Socket setup accepts this failure only after its own
                 // copyout and exact relay-restore checks. A second ANE load
                 // cannot improve a store that already reached the relay.
-                if (_stopReadRetriesAfterObservedStore &&
-                    [tag hasPrefix:@"read-"] &&
+                if (stopAfterObservedRead &&
                     KRWIsReadPostStoreReject(loadError)) {
                     break;
                 }
@@ -963,7 +977,7 @@ static BOOL KRWDirectLoadClonedModel(
             if (result.programHandle != 0) {
                 result.unloadTicket = [self scheduleUnloadModel:model
                     options:options data:data url:url sequence:_sequence
-                    tag:tag];
+                    operation:operation];
             } else {
                 for (id object in loadObjects) {
                     KRWRemoveHeldObject(_heldObjects, object);

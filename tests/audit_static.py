@@ -102,9 +102,13 @@ def main() -> None:
     assert "elapsed_ms" not in engine
     assert "setSuppressLogging" not in engine + api + private_impl
     assert "recordAPIEvent" not in engine + api + private
-    assert "tag:[NSString stringWithFormat" not in engine
-    for operation in ("zero", "max", "exact", "read"):
-        assert f'tag:@"{operation}"' in engine
+    assert "tag:" not in engine
+    for operation in ("Zero", "Maximum", "ExactWrite", "Read"):
+        assert f"operation:KRWModelOperation{operation}" in engine
+    assert "typedef NS_ENUM(NSUInteger, KRWModelOperation)" in transport_header
+    assert 'hasPrefix:@"read-' not in transport
+    assert "stopAfterObservedRead" in transport
+    assert transport.count("operation == KRWModelOperationRead") == 1
     assert "bootstrapRead64AtAddress" not in engine
     assert "bootstrapWrite64AtAddress" not in engine
     assert "composedWrite64AtAddress" in engine

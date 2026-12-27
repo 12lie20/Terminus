@@ -2,6 +2,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Identifies the model behavior that the transport must account for. Read
+// models have a different retry rule during socket-carrier setup because a
+// rejected load can still complete its mapped store.
+typedef NS_ENUM(NSUInteger, KRWModelOperation) {
+    KRWModelOperationZero,
+    KRWModelOperationMaximum,
+    KRWModelOperationExactWrite,
+    KRWModelOperationRead,
+};
+
 @interface KRWModelLoadResult : NSObject
 @property(nonatomic) BOOL loaded;
 @property(nonatomic) BOOL exceptionRaised;
@@ -16,7 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)startWithError:(NSError **)error;
 - (nullable KRWModelLoadResult *)loadModelData:(NSData *)data
-                                           tag:(NSString *)tag
+                                     operation:(KRWModelOperation)operation
                                          error:(NSError **)error;
 - (BOOL)acknowledgeObservedLoadResult:(KRWModelLoadResult *)result
                                 error:(NSError **)error;
