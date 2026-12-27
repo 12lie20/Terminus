@@ -1,10 +1,11 @@
 # Terminus
 
-Terminus is an Apple Neural Engine kernel read/write primitive supporting iOS
-27.0 through 27.2.1. Exact machine/build profiles supply the addresses needed
-to establish the primitive. After initialization, Terminus selects the usable
-runtime carrier and exposes the same serialized buffer read/write API on every
-supported target. It has been tested on the device/build pairs listed below.
+Terminus uses the Apple Neural Engine (ANE) to copy bytes from and to kernel
+memory on iOS 27.0 through 27.2.1. Exact machine/build profiles supply the
+addresses needed to establish kernel access. After initialization, Terminus
+selects the runtime carrier, which is the mechanism that performs each read or
+write. It exposes the same serialized buffer API on every supported target.
+It has been tested on the device/build pairs listed below.
 iOS 26.x and iOS 18.x are not susceptible to this bug.
 
 The repository also includes a demo that uses Terminus to demonstrate
@@ -63,12 +64,13 @@ Terminus uses ANE operations to redirect a `host_statistics64` cache for
 kernel reads and to compose kernel writes. It restores the affected cache
 state before returning to the caller. The public API in
 [krw.h](sources/krw/krw.h) has one read function and one write function.
-`krw_init` selects and activates the backend. `krw_kreadbuf` and
+`krw_init` selects and activates the carrier. `krw_kreadbuf` and
 `krw_kwritebuf` then accept unaligned byte ranges that can cross kernel pages.
 Callers do not select profiles, manage bulk sessions, or choose write
 carriers. Carrier-specific operations used by the bundled demo are private.
-The optional logger receives status text in memory. Terminus does not persist
-kernel operation transcripts or relay contents.
+The optional logger receives lifecycle status and final errors in memory.
+Terminus does not emit a record for each kernel operation or persist kernel
+operation transcripts or relay contents.
 
 On iPad mini (A17 Pro), `iPad16,1`, and iPhone SE (2nd generation),
 `iPhone12,8`, with build `24B156`, `krw_init` uses ANE to set up one Unix

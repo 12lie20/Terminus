@@ -11,19 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly, getter=isReady) BOOL ready;
 @property(nonatomic, readonly, copy) NSString *lastError;
 
-- (instancetype)initWithLogger:(krw_log_block_t)logger;
-- (void)setSuppressLogging:(BOOL)suppress;
+- (instancetype)initWithLogger:(nullable krw_log_block_t)logger;
 - (BOOL)initializeWithError:(NSError **)error;
-- (BOOL)zero64AtAddress:(uint64_t)address error:(NSError **)error;
-- (BOOL)write64MaxAtAddress:(uint64_t)address
-                       value:(uint64_t)value
-                       error:(NSError **)error;
-- (BOOL)write64AtAddress:(uint64_t)address
-                    value:(uint64_t)value
-                    error:(NSError **)error;
-- (BOOL)read64AtAddress:(uint64_t)address
-                   value:(uint64_t * _Nullable)value
-                   error:(NSError **)error;
 
 @end
 
@@ -34,11 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readwrite, getter=isReady) BOOL ready;
 @property(nonatomic, readonly, getter=isUniversalPrimitiveActive)
     BOOL universalPrimitiveActive;
-@property(nonatomic, readonly) size_t bulkReadWindowSize;
-@property(nonatomic, readonly) uint64_t reversibleScratchBase;
-@property(nonatomic, readonly) size_t reversibleScratchSize;
 
-- (void)recordAPIEvent:(NSString *)line;
 - (BOOL)activateUniversalPrimitiveWithError:(NSError **)error;
 - (BOOL)teardownWithError:(NSError **)error;
 - (BOOL)readAtAddress:(uint64_t)address
@@ -49,15 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
                  input:(const void *)input
                   size:(size_t)size
                  error:(NSError **)error;
-- (BOOL)cleanReadAtAddress:(uint64_t)address
-                    output:(void *)output
-                      size:(size_t)size
-                     error:(NSError **)error;
 - (BOOL)beginBulkReadSessionWithError:(NSError **)error;
-- (BOOL)bulkReadAtAddress:(uint64_t)address
-                   output:(void *)output
-                     size:(size_t)size
-                    error:(NSError **)error;
 - (BOOL)observedWrite64AtAddress:(uint64_t)address
                            value:(uint64_t)value
                            error:(NSError **)error;
@@ -68,29 +45,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)write64ExactAtAddress:(uint64_t)address
                          value:(uint64_t)value
                          error:(NSError **)error;
-- (BOOL)observedWriteBufferAtAddress:(uint64_t)address
-                               input:(const void *)input
-                                size:(size_t)size
-                               error:(NSError **)error;
 - (BOOL)supportsStableSocketCarrier;
-- (BOOL)isStableSocketCarrierActive;
-- (BOOL)openStableSocketCarrierWithError:(NSError **)error;
-- (void)markStableSocketCarrierANEStopped;
-- (BOOL)socketCarrierReadAtAddress:(uint64_t)address
-                           output:(void *)output
-                             size:(size_t)size
-                            error:(NSError **)error;
-- (BOOL)socketCarrierWriteAtAddress:(uint64_t)address
-                              input:(const void *)input
-                               size:(size_t)size
-                              error:(NSError **)error;
-- (BOOL)closeStableSocketCarrierWithError:(NSError **)error;
 - (BOOL)endBulkReadSessionWithError:(NSError **)error;
 - (BOOL)isBulkReadSessionActive;
-- (BOOL)cleanWriteAtAddress:(uint64_t)address
-                      input:(const void *)input
-                       size:(size_t)size
-                      error:(NSError **)error;
 - (BOOL)quiesceTransportWithTimeout:(NSTimeInterval)timeout
                               error:(NSError **)error;
 

@@ -23,7 +23,9 @@ typedef struct {
 /// Initializes one process-wide kernel read/write session. Terminus selects
 /// the usable carrier for the running device and build. A successful return
 /// guarantees that both buffer functions below are available. Calls are
-/// serialized, so callers can use the API from different threads.
+/// serialized, so callers can use the API from different threads. A repeated
+/// call returns success when the existing session is ready. After a setup
+/// failure, the next call finishes any incomplete cleanup before it retries.
 FOUNDATION_EXPORT int krw_init(krw_log_block_t _Nullable logger);
 
 /// Restores kernel state owned by the session and releases its resources.

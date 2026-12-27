@@ -6,7 +6,8 @@ typedef struct {
     const char *identifier;
     const char *machine;
     const char *build;
-    // YES when an exact store clears its qword before applying unsigned max.
+    // YES when an exact store clears its 8-byte word before applying unsigned
+    // maximum.
     BOOL transientZeroWrite;
 
     // The disclosure validates its exact kernelcache against the running

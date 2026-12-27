@@ -90,8 +90,8 @@ def main() -> None:
     transport = read(KRW / "transport.m")
     transport_header = read(KRW / "transport.h")
     readme = read(ROOT / "readme.md")
-    assert "_readPrimitive = KRWModeledRead" in engine
-    assert "_writePrimitive = KRWModeledWrite" in engine
+    assert "_readPrimitive = KRWANERead" in engine
+    assert "_writePrimitive = KRWANEWrite" in engine
     assert "_readPrimitive = KRWSocketRead" in engine
     assert "_writePrimitive = KRWSocketWrite" in engine
     assert "runProofWithError" not in engine
@@ -99,6 +99,21 @@ def main() -> None:
     assert "krw-relay-before.bin" not in engine
     assert "krw-session.txt" not in engine
     assert "_transcript" not in engine
+    assert "elapsed_ms" not in engine
+    assert "setSuppressLogging" not in engine + api + private_impl
+    assert "recordAPIEvent" not in engine + api + private
+    assert "tag:[NSString stringWithFormat" not in engine
+    for operation in ("zero", "max", "exact", "read"):
+        assert f'tag:@"{operation}"' in engine
+    assert "bootstrapRead64AtAddress" not in engine
+    assert "bootstrapWrite64AtAddress" not in engine
+    assert "composedWrite64AtAddress" in engine
+    assert "NSProcessInfo" not in engine
+    assert "KRW_SEED_SLIDE" not in engine
+    assert "KRW_REQUIRE_SEED" not in engine
+    assert "KRW_BOOT_SESSION" not in engine
+    assert "KRWAPICleanupContext" in api
+    assert "cleanup incomplete" in api
     assert '"24C65"' not in profiles
     assert "krw-load-journal.txt" not in transport
     assert "KRWAppendLoadJournal" not in transport
@@ -113,6 +128,8 @@ def main() -> None:
         "--bootstrap-count-probe",
         "--bootstrap-value-probe",
         "--diagnostic-read64",
+        "--h12-read-isolate",
+        "--kaslr-timeout",
     ):
         assert flag not in engine
     assert '#import "kaslr_slide.h"' in engine

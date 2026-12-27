@@ -22,7 +22,6 @@ int krw_kread_bulk_session_begin(void) {
                 error.localizedDescription ?: @"bulk session begin failed");
         }
         KRWAPIClearError();
-        [context setSuppressLogging:YES];
         return KRWStatusOK;
     } @finally {
         [lock unlock];
@@ -40,7 +39,6 @@ int krw_kread_bulk_session_end(void) {
         }
         NSError *error = nil;
         BOOL ended = [context endBulkReadSessionWithError:&error];
-        [context setSuppressLogging:NO];
         if (!ended) {
             return KRWAPISetError(KRWStatusPrimitiveFailed,
                 error.localizedDescription ?: @"bulk session cleanup failed");
@@ -137,7 +135,7 @@ int krw_kwrite64_observed(uint64_t address, uint64_t value) {
         if (status != KRWStatusOK) return status;
         if ((address & 7) != 0) {
             return KRWAPISetError(KRWStatusInvalidArgument,
-                @"kwrite64_observed requires an aligned qword");
+                @"kwrite64_observed requires an aligned 8-byte address");
         }
         if (!context.isBulkReadSessionActive) {
             return KRWAPISetError(KRWStatusNotReady,
