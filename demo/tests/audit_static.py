@@ -21,6 +21,8 @@ def main() -> None:
     assert "../sources/kaslr" in project
     assert "kaslr_slide.c in Sources" in project
     assert "grabkernel.m in Sources" in project
+    assert "libkrw_conformance" not in project
+    assert "krw_private.h" in project
     assert (KRW / "krw.m").is_file()
 
     runner = read(APP / "demo_run.m")

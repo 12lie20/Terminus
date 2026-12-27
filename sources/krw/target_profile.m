@@ -1,7 +1,5 @@
 #import "target_profile.h"
 
-#import "krw.h"
-
 // Exact-build profiles only. A new entry is generated and validated off-device;
 // the app never guesses kernel addresses on an unknown target.
 static const KRWTargetProfile kProfiles[] = {
@@ -9,25 +7,14 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "ipad16,1-24B156",
         .machine = "iPad16,1",
         .build = "24B156",
-        .capabilities = KRWCapabilityBootKCRead |
-            KRWCapabilityBootKCWrite |
-            KRWCapabilityUnalignedBufferIO |
-            KRWCapabilityExactRelayRestore |
-            KRWCapabilityArbitraryMappedRead |
-            KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityCrossQwordIO |
-            KRWCapabilityCrossPageIO |
-            KRWCapabilityNeighborPreserving |
-            KRWCapabilityNoTargetZero |
-            KRWCapabilityPersistentLifecycle,
+        .features = KRWTargetFeatureMappedRead |
+            KRWTargetFeatureMappedWrite,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x45a8000ULL,
         .traceRingBase = 0xfffffff00b56e790ULL,
         .traceRingCounter = 0xfffffff00b586790ULL,
         .scratchBase = 0xfffffff00b583790ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffff00a840000ULL,
-        .textExecProbeSize = 0x100000ULL,
         .hostVMInfo64ControlBase = 0xfffffff00b39c0f0ULL,
         .hostVMInfo64DataBase = 0xfffffff00b42a650ULL,
         .hostVMInfo64Size = 0x1a0,
@@ -73,17 +60,9 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,1-24B156",
         .machine = "iPhone12,1",
         .build = "24B156",
-        .capabilities = KRWCapabilityBootKCRead |
-            KRWCapabilityBootKCWrite |
-            KRWCapabilityUnalignedBufferIO |
-            KRWCapabilityExactRelayRestore |
-            KRWCapabilityTransientZeroWrite |
-            KRWCapabilityArbitraryMappedRead |
-            KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityCrossQwordIO |
-            KRWCapabilityCrossPageIO |
-            KRWCapabilityNeighborPreserving |
-            KRWCapabilityPersistentLifecycle,
+        .features = KRWTargetFeatureTransientZeroWrite |
+            KRWTargetFeatureMappedRead |
+            KRWTargetFeatureMappedWrite,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3fe8000ULL,
         .traceRingBase = 0xfffffff00afb3190ULL,
@@ -95,8 +74,6 @@ static const KRWTargetProfile kProfiles[] = {
         // indexed storage and cannot retain a forged context across a load.
         .scratchBase = 0xfffffff00ad9d000ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffff00a1a4000ULL,
-        .textExecProbeSize = 0x100000ULL,
         .hostVMInfo64ControlBase = 0xfffffff00acd00f0ULL,
         .hostVMInfo64DataBase = 0xfffffff00ad5d650ULL,
         .hostVMInfo64Size = 0x1a0,
@@ -152,25 +129,15 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,3-24B156",
         .machine = "iPhone12,3",
         .build = "24B156",
-        .capabilities = KRWCapabilityBootKCRead |
-            KRWCapabilityBootKCWrite |
-            KRWCapabilityUnalignedBufferIO |
-            KRWCapabilityExactRelayRestore |
-            KRWCapabilityTransientZeroWrite |
-            KRWCapabilityArbitraryMappedRead |
-            KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityCrossQwordIO |
-            KRWCapabilityCrossPageIO |
-            KRWCapabilityNeighborPreserving |
-            KRWCapabilityPersistentLifecycle,
+        .features = KRWTargetFeatureTransientZeroWrite |
+            KRWTargetFeatureMappedRead |
+            KRWTargetFeatureMappedWrite,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3ff8000ULL,
         .traceRingBase = 0xfffffff00afc3510ULL,
         .traceRingCounter = 0xfffffff00afdb510ULL,
         .scratchBase = 0xfffffff00adad000ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffff00a1b4000ULL,
-        .textExecProbeSize = 0x100000ULL,
         .hostVMInfo64ControlBase = 0xfffffff00ace00f0ULL,
         .hostVMInfo64DataBase = 0xfffffff00ad6d650ULL,
         .hostVMInfo64Size = 0x1a0,
@@ -215,17 +182,9 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,8-24B156",
         .machine = "iPhone12,8",
         .build = "24B156",
-        .capabilities = KRWCapabilityBootKCRead |
-            KRWCapabilityBootKCWrite |
-            KRWCapabilityUnalignedBufferIO |
-            KRWCapabilityExactRelayRestore |
-            KRWCapabilityTransientZeroWrite |
-            KRWCapabilityArbitraryMappedRead |
-            KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityCrossQwordIO |
-            KRWCapabilityCrossPageIO |
-            KRWCapabilityNeighborPreserving |
-            KRWCapabilityPersistentLifecycle,
+        .features = KRWTargetFeatureTransientZeroWrite |
+            KRWTargetFeatureMappedRead |
+            KRWTargetFeatureMappedWrite,
         .staticKernelBase = 0xfffffff00700c000ULL,
         // __LINKINFO begins at 0xfffffff00af5c000, the same measured image
         // boundary convention as the 24A446 profile below.
@@ -241,8 +200,6 @@ static const KRWTargetProfile kProfiles[] = {
         // page-aligned 0x3000 bytes of that linker padding.
         .scratchBase = 0xfffffff00ad05000ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffff00a110000ULL,
-        .textExecProbeSize = 0x100000ULL,
         // host_statistics64 cache table at 0xfffffff00ac380c8, stride 0x28.
         // Entry 1 (HOST_VM_INFO64) points at 0xfffffff00acc5650; the table
         // fixups give the same flavor-3 and flavor-5 bulk entries as 24B156.
@@ -290,17 +247,9 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,8-24A446",
         .machine = "iPhone12,8",
         .build = "24A446",
-        .capabilities = KRWCapabilityBootKCRead |
-            KRWCapabilityBootKCWrite |
-            KRWCapabilityUnalignedBufferIO |
-            KRWCapabilityExactRelayRestore |
-            KRWCapabilityTransientZeroWrite |
-            KRWCapabilityArbitraryMappedRead |
-            KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityCrossQwordIO |
-            KRWCapabilityCrossPageIO |
-            KRWCapabilityNeighborPreserving |
-            KRWCapabilityPersistentLifecycle,
+        .features = KRWTargetFeatureTransientZeroWrite |
+            KRWTargetFeatureMappedRead |
+            KRWTargetFeatureMappedWrite,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3f0c000ULL,
         .traceRingBase = 0xfffffff00aed8b80ULL,
@@ -310,8 +259,6 @@ static const KRWTargetProfile kProfiles[] = {
         // page-aligned 0x3000 bytes of that linker padding.
         .scratchBase = 0xfffffff00acc5000ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffff00a0d4000ULL,
-        .textExecProbeSize = 0x100000ULL,
         // host_statistics64 cache table is at 0xfffffff00abf80c8, stride
         // 0x28.  Entry 1 (HOST_VM_INFO64) stores its data pointer to
         // 0xfffffff00ac8d650; the table's fixups give the bulk entries.
@@ -362,17 +309,9 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone19,2-24A446",
         .machine = "iPhone19,2",
         .build = "24A446",
-        .capabilities = KRWCapabilityBootKCRead |
-            KRWCapabilityBootKCWrite |
-            KRWCapabilityUnalignedBufferIO |
-            KRWCapabilityExactRelayRestore |
-            KRWCapabilityTransientZeroWrite |
-            KRWCapabilityArbitraryMappedRead |
-            KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityCrossQwordIO |
-            KRWCapabilityCrossPageIO |
-            KRWCapabilityNeighborPreserving |
-            KRWCapabilityPersistentLifecycle,
+        .features = KRWTargetFeatureTransientZeroWrite |
+            KRWTargetFeatureMappedRead |
+            KRWTargetFeatureMappedWrite,
         .staticKernelBase = 0xfffffe000700c000ULL,
         .imageSize = 0x49e0000ULL,
         .traceRingBase = 0xfffffe000b9a5c68ULL,
@@ -381,8 +320,6 @@ static const KRWTargetProfile kProfiles[] = {
         // anonymous writable prelink tail immediately before __LINKINFO.
         .scratchBase = 0xfffffe000b9e9000ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffe000ab7c000ULL,
-        .textExecProbeSize = 0x100000ULL,
         .hostVMInfo64ControlBase = 0xfffffe000b740128ULL,
         .hostVMInfo64DataBase = 0xfffffe000b841030ULL,
         .hostVMInfo64Size = 0x1a0,
@@ -423,17 +360,9 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone19,4-24A94425",
         .machine = "iPhone19,4",
         .build = "24A94425",
-        .capabilities = KRWCapabilityBootKCRead |
-            KRWCapabilityBootKCWrite |
-            KRWCapabilityUnalignedBufferIO |
-            KRWCapabilityExactRelayRestore |
-            KRWCapabilityTransientZeroWrite |
-            KRWCapabilityArbitraryMappedRead |
-            KRWCapabilityArbitraryMappedWrite |
-            KRWCapabilityCrossQwordIO |
-            KRWCapabilityCrossPageIO |
-            KRWCapabilityNeighborPreserving |
-            KRWCapabilityPersistentLifecycle,
+        .features = KRWTargetFeatureTransientZeroWrite |
+            KRWTargetFeatureMappedRead |
+            KRWTargetFeatureMappedWrite,
         .staticKernelBase = 0xfffffe000700c000ULL,
         .imageSize = 0x49e4000ULL,
         .traceRingBase = 0xfffffe000b9a9c68ULL,
@@ -443,8 +372,6 @@ static const KRWTargetProfile kProfiles[] = {
         // unreferenced tail immediately before __LINKINFO.
         .scratchBase = 0xfffffe000b9ed000ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffe000ab80000ULL,
-        .textExecProbeSize = 0x100000ULL,
         .hostVMInfo64ControlBase = 0xfffffe000b744128ULL,
         .hostVMInfo64DataBase = 0xfffffe000b845030ULL,
         .hostVMInfo64Size = 0x1a0,
@@ -489,15 +416,13 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone19,4-24C65",
         .machine = "iPhone19,4",
         .build = "24C65",
-        .capabilities = KRWCapabilityPersistentLifecycle,
+        .features = 0,
         .staticKernelBase = 0xfffffe000700c000ULL,
         .imageSize = 0x4a6c000ULL,
         .traceRingBase = 0xfffffe000ba32690ULL,
         .traceRingCounter = 0xfffffe000ba4a690ULL,
         .scratchBase = 0xfffffe000ba47690ULL,
         .scratchSize = 0x3000ULL,
-        .textExecBase = 0xfffffe000abf4000ULL,
-        .textExecProbeSize = 0x100000ULL,
         .hostVMInfo64ControlBase = 0xfffffe000b7cc130ULL,
         .hostVMInfo64DataBase = 0xfffffe000b8cd008ULL,
         .hostVMInfo64Size = 0x1a0,

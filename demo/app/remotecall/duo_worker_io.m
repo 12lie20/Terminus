@@ -1,7 +1,7 @@
 #import "duo_worker_io.h"
 #import "duo_milestone.h"
 #import "offsets_24a94425.h"
-#import "krw.h"
+#import "krw_private.h"
 
 #import <arpa/inet.h>
 #import <errno.h>

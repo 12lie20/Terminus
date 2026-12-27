@@ -1,6 +1,7 @@
 #import "duo_milestone.h"
 
 #import "offsets_24a94425.h"
+#import "krw_private.h"
 
 #import <dlfcn.h>
 #import <errno.h>
@@ -5900,10 +5901,6 @@ BOOL krw_duo_port_probe(krw_log_block_t logger, NSError **error) {
         return NO;
     }
     KRWInfo info = krw_info();
-    if (!(info.capabilities & KRWCapabilityArbitraryMappedRead)) {
-        if (error) *error = RCError(3, @"mapped kernel read unavailable");
-        return NO;
-    }
     pid_t pid = RCTargetPIDFromArguments();
     if (pid < 0) {
         if (error) *error = RCError(27,
@@ -6199,10 +6196,6 @@ BOOL krw_duo_ipc_pac_compare(krw_log_block_t logger, NSError **error) {
         return NO;
     }
     KRWInfo info = krw_info();
-    if (!(info.capabilities & KRWCapabilityArbitraryMappedRead)) {
-        if (error) *error = RCError(3, @"mapped kernel read unavailable");
-        return NO;
-    }
     uint64_t proc = 0;
     if (!RCResolveProcByPID(getpid(), info.kernelSlide, &proc, error))
         return NO;
@@ -9294,10 +9287,9 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
         return NO;
     }
     KRWInfo info = krw_info();
-    // Run 49 proved the complete queued handoff with a foreground worker on
-    // owned threads. The capability bit describes the controller's local
-    // carrier and remains unset. Require the authenticated live worker here
-    // so every read, write, and quiesce in this call uses that carrier.
+    // The controller and worker must use the same boot addresses. Require the
+    // authenticated live worker here so each read, write, and quiesce in this
+    // call reaches the worker session selected during its initialization.
     if (!gRCDuoWorkerIO || gRCDuoWorkerIO->fd < 0 ||
         gRCDuoWorkerIO->pendingScriptSequence ||
         gRCDuoWorkerIO->slide != info.kernelSlide ||
@@ -9306,12 +9298,6 @@ static BOOL RCRunDuoRemoteCall(BOOL runOverlay,
             @"Duo RemoteCall requires an authenticated worker I/O session on this boot");
         return NO;
     }
-    if (!(info.capabilities & KRWCapabilityArbitraryMappedRead) ||
-        !(info.capabilities & KRWCapabilityArbitraryMappedWrite)) {
-        if (error) *error = RCError(3, @"mapped kernel read/write unavailable");
-        return NO;
-    }
-
     const KRWDuoRemoteCallOffsets *o = &kKRWDuoRemoteCallOffsetsCurrent;
     NSError *operationError = nil;
     mach_port_t selfThreadMach = MACH_PORT_NULL;

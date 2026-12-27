@@ -42,22 +42,34 @@ def main() -> None:
         assert f'"{build}"' in profiles
 
     public = read(KRW / "krw.h")
+    private_api = read(KRW / "krw_private.h")
     private = read(KRW / "krw_internal.h")
     app = read(SRC / "main.m")
     api = read(KRW / "krw_api.m")
     assert "@interface KRWContext" not in public
     assert "@interface KRWContext" in private
-    assert 'setTitle:@"RUN TESTS"' in app
-    assert "status = krw_run_probe();" in app
-    assert "static int RunProofLocked(void)" in api
-    proof_api = api[
-        api.index("static int RunProofLocked(void)") : api.index("int krw_init(")
-    ]
-    assert "BOOL proofPassed = bulkProof ?" in proof_api
-    assert "[gContext runBulkProbeWithError:&proofError]" in proof_api
-    assert "[gContext runProofWithError:&proofError]" in proof_api
-    assert "beginBulkReadSessionWithError" not in proof_api
-    assert "endBulkReadSessionWithError" not in proof_api
+    assert 'setTitle:@"START"' in app
+    assert "krw_run_probe" not in app
+    for symbol in (
+        "krw_kread_bulk_session_begin",
+        "krw_kread_bulk_session_end",
+        "krw_kwrite64_observed",
+        "krw_kmax64",
+        "krw_kwrite64_exact",
+        "krw_transport_quiesce",
+    ):
+        assert symbol not in public
+        assert symbol in private_api
+    assert "KRWCapabilities" not in public
+    assert "KRWTargetFeature" not in public
+    assert "krw_kzero64" not in public
+    assert public.count("FOUNDATION_EXPORT") == 7
+    assert "activateUniversalPrimitiveWithError" in api
+    assert "[gContext readAtAddress:address" in api
+    assert "[gContext writeAtAddress:address" in api
+    assert "krw_run_probe" not in api
+    assert not (KRW / "libkrw_conformance.h").exists()
+    assert not (KRW / "libkrw_conformance.m").exists()
 
     project = read(ROOT / "Terminus.xcodeproj" / "project.pbxproj")
     assert "PRODUCT_BUNDLE_IDENTIFIER = com.0xjohnny.Terminus;" in project
@@ -68,11 +80,25 @@ def main() -> None:
     assert "kaslr_slide.c in Sources" in project
     assert "leak.c in Sources" in project
     assert "grabkernel.m in Sources" in project
+    assert "libkrw_conformance" not in project
 
     engine = read(KRW / "krw.m")
     readme = read(ROOT / "readme.md")
-    assert "- (BOOL)prefersBulkProof" in engine
-    assert "return UsesH12NativeReadCarrier(_profile);" in engine
+    assert "KRWPrimitiveRouteModeled" in engine
+    assert "KRWPrimitiveRouteSocket" in engine
+    assert "runProofWithError" not in engine
+    assert "runBulkProbeWithError" not in engine
+    for flag in (
+        "--krw-proof",
+        "--fast-bulk-rw-proof",
+        "--zero-only",
+        "--max-only",
+        "--exact-only",
+        "--bootstrap-count-probe",
+        "--bootstrap-value-probe",
+        "--diagnostic-read64",
+    ):
+        assert flag not in engine
     assert '#import "kaslr_slide.h"' in engine
     assert "kslide_resolve(" in engine
     assert "https://x.com/ecc521" in readme

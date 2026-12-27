@@ -33,15 +33,24 @@ NS_ASSUME_NONNULL_BEGIN
 @interface KRWContext (InternalAPI)
 
 @property(nonatomic, readwrite, getter=isReady) BOOL ready;
-@property(nonatomic, readonly) uint64_t capabilities;
-@property(nonatomic, readonly, copy) NSString *profileIdentifier;
+@property(nonatomic, readonly, getter=isUniversalPrimitiveActive)
+    BOOL universalPrimitiveActive;
+@property(nonatomic, readonly) uint64_t features;
 @property(nonatomic, readonly) size_t bulkReadWindowSize;
 @property(nonatomic, readonly) uint64_t reversibleScratchBase;
 @property(nonatomic, readonly) size_t reversibleScratchSize;
-@property(nonatomic, readonly) BOOL prefersBulkProof;
 
 - (void)recordAPIEvent:(NSString *)line;
+- (BOOL)activateUniversalPrimitiveWithError:(NSError **)error;
 - (BOOL)teardownWithError:(NSError **)error;
+- (BOOL)readAtAddress:(uint64_t)address
+               output:(void *)output
+                 size:(size_t)size
+                error:(NSError **)error;
+- (BOOL)writeAtAddress:(uint64_t)address
+                 input:(const void *)input
+                  size:(size_t)size
+                 error:(NSError **)error;
 - (BOOL)cleanReadAtAddress:(uint64_t)address
                     output:(void *)output
                       size:(size_t)size
@@ -65,7 +74,6 @@ NS_ASSUME_NONNULL_BEGIN
                                input:(const void *)input
                                 size:(size_t)size
                                error:(NSError **)error;
-- (BOOL)runBulkProbeWithError:(NSError **)error;
 - (BOOL)supportsStableSocketCarrier;
 - (BOOL)isStableSocketCarrierActive;
 - (BOOL)openStableSocketCarrierWithError:(NSError **)error;
@@ -87,7 +95,6 @@ NS_ASSUME_NONNULL_BEGIN
                       error:(NSError **)error;
 - (BOOL)quiesceTransportWithTimeout:(NSTimeInterval)timeout
                               error:(NSError **)error;
-- (BOOL)runProofWithError:(NSError **)error;
 
 @end
 

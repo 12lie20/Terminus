@@ -1,10 +1,11 @@
 # Terminus
 
 Terminus is an Apple Neural Engine kernel read/write primitive supporting iOS
-27.0 through 27.2.1. It uses exact machine/build profiles to resolve KASLR,
-prepare the required ANE models and expose serialized kernel buffer I/O, and
-has been tested on the device/build pairs listed below. iOS 26.x and iOS 18.x
-are not susceptible to this bug.
+27.0 through 27.2.1. Exact machine/build profiles supply the addresses needed
+to establish the primitive. After initialization, Terminus selects the usable
+runtime carrier and exposes the same serialized buffer read/write API on every
+supported target. It has been tested on the device/build pairs listed below.
+iOS 26.x and iOS 18.x are not susceptible to this bug.
 
 The repository also includes a demo that uses Terminus to demonstrate
 RemoteCall access to and interaction with SpringBoard.
@@ -37,8 +38,8 @@ Profiles and models are never assumed portable, and unknown combinations fail
 before ANE initialization.
 
 The `iPhone19,2` / `24A446` profile is runtime-validated on iPhone 18 Pro. Its
-`arm64e.x1` kernel layout, H18 carrier planes, scratch window, standard kernel
-I/O proof and acknowledged bulk session were all verified on the exact build.
+`arm64e.x1` kernel layout, H18 carrier planes, scratch window, kernel buffer
+I/O, and acknowledged bulk session were all verified on the exact build.
 
 ## ANE parser bug
 
@@ -60,9 +61,12 @@ above 3 before they reach the vulnerable code.
 
 Terminus uses ANE operations to redirect a `host_statistics64` cache for
 kernel reads and to compose kernel writes. It restores the affected cache
-state before returning to the caller. H12 targets can keep an acknowledged
-bulk session open for repeated operations. The public API is in
-[krw.h](sources/krw/krw.h).
+state before returning to the caller. The public API in
+[krw.h](sources/krw/krw.h) has one read function and one write function.
+`krw_init` selects and activates the backend. `krw_kreadbuf` and
+`krw_kwritebuf` then accept unaligned byte ranges that can cross kernel pages.
+Callers do not select profiles, manage bulk sessions, or choose write
+carriers. Carrier-specific operations used by the bundled demo are private.
 
 On iPad mini (A17 Pro), `iPad16,1`, and iPhone SE (2nd generation),
 `iPhone12,8`, with build `24B156`, `krw_init` uses ANE to set up one Unix
@@ -73,14 +77,13 @@ at most eight bytes within one 16 KiB kernel page. Writes check the copied
 bytes. If a step fails, they try to restore the original bytes. One public
 write is limited to 1 MiB. The caller must supply a mapped kernel address.
 
-For these targets, build with `ARCHS=arm64e`. `RUN TESTS` or `--auto` checks
-a kernel read and an eight-byte write and restore, makes 128 more reads after
-ANE stops, and calls `krw_deinit`. Deinitialization restores the socket queue
-and releases both file descriptors and the locked app page. Five earlier
-physical-device runs passed 50,000 reads and 2,500 write-and-restore cycles
-in total, with no reported operation or cleanup failure. These five runs do
-not measure long-term reliability. The iPhone SE socket route uses addresses
-verified in its exact kernelcache.
+For these targets, build with `ARCHS=arm64e`. `START` or `--auto` initializes
+the session and leaves kernel buffer I/O active. `krw_deinit` restores the
+socket queue and releases both file descriptors and the locked app page. Five
+earlier physical-device runs passed 50,000 reads and 2,500 write-and-restore
+cycles in total, with no reported operation or cleanup failure. These five
+runs do not measure long-term reliability. The iPhone SE socket route uses
+addresses verified in its exact kernelcache.
 
 ### How the stable carrier works
 

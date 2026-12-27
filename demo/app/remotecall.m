@@ -203,7 +203,7 @@ int frankiesl0p_rc_exctest(void)
 #import "rc_compat.h"
 #import <mach-o/dyld.h>
 #import <mach-o/getsect.h>
-#import "krw.h"
+#import "krw_private.h"
 
 #define RC_THREAD_MAX 64
 

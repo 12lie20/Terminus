@@ -31,7 +31,7 @@ static NSString *SystemValue(const char *name)
 - (NSString *)headerText
 {
     return [NSString stringWithFormat:
-        @"Terminus\n%@ / %@\n\nTap RUN TESTS to initialize and verify kernel I/O.\n",
+        @"Terminus\n%@ / %@\n\nTap START to initialize kernel read/write.\n",
         SystemValue("hw.machine"), SystemValue("kern.osversion")];
 }
 
@@ -57,7 +57,7 @@ static NSString *SystemValue(const char *name)
     self.runButton.tintColor = UIColor.blackColor;
     self.runButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:14
                                                                weight:UIFontWeightSemibold];
-    [self.runButton setTitle:@"RUN TESTS" forState:UIControlStateNormal];
+    [self.runButton setTitle:@"START" forState:UIControlStateNormal];
     [self.runButton addTarget:self action:@selector(run)
              forControlEvents:UIControlEventTouchUpInside];
 
@@ -132,19 +132,12 @@ static NSString *SystemValue(const char *name)
     [self append:[NSString stringWithFormat:@"\n== %@ ==", title]];
 }
 
-- (void)setRunTitle:(NSString *)title
-{
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self.runButton setTitle:title forState:UIControlStateNormal];
-    });
-}
-
 - (void)finish:(int)status
 {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.running = NO;
         self.runButton.enabled = status != KRWStatusOK;
-        [self.runButton setTitle:status == KRWStatusOK ? @"PASS" : @"TRY AGAIN"
+        [self.runButton setTitle:status == KRWStatusOK ? @"READY" : @"TRY AGAIN"
                          forState:UIControlStateNormal];
     });
 }
@@ -156,17 +149,12 @@ static NSString *SystemValue(const char *name)
     self.runButton.enabled = NO;
     self.output.text = self.headerText;
     [self.runButton setTitle:@"INITIALIZING" forState:UIControlStateNormal];
-    [self appendStage:@"1/2  Initialize"];
+    [self appendStage:@"Initialize"];
     [self append:@"Resolving KASLR and preparing the kernel primitive."];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
         BOOL kaslrOnly = [arguments containsObject:@"--kaslr-only"];
-        BOOL standardProofDuringInit =
-            [arguments containsObject:@"--krw-proof"];
-        BOOL bulkProofDuringInit =
-            [arguments containsObject:@"--fast-bulk-rw-proof"];
-        BOOL proofDuringInit = standardProofDuringInit || bulkProofDuringInit;
         krw_log_block_t logger = ^(NSString *line) {
             [self appendLog:line];
         };
@@ -189,62 +177,12 @@ static NSString *SystemValue(const char *name)
             return;
         }
 
-        NSString *machine = [SystemValue("hw.machine") lowercaseString];
-        NSString *build = SystemValue("kern.osversion");
-        // A zero read guard is reported only after this session has opened
-        // its socket carrier and stopped ANE. Select its cleanup path from
-        // that live state rather than from a fixed device name.
-        KRWInfo sessionInfo = krw_info();
-        BOOL stableSocket = sessionInfo.primitiveReadSize == sizeof(uint64_t) &&
-            sessionInfo.sourceGuardSize == 0;
-        NSString *suite = @"kernel I/O conformance";
-        if (stableSocket) {
-            suite = @"stable socket regression";
-        } else if (bulkProofDuringInit) {
-            suite = @"bulk regression";
-        } else if ([machine isEqualToString:@"iphone19,4"] &&
-                   [build isEqualToString:@"24A94425"]) {
-            suite = @"libkrw conformance";
-        }
-        if (stableSocket || !proofDuringInit) {
-            [self setRunTitle:@"TESTING"];
-            [self appendStage:[NSString stringWithFormat:@"2/2  %@", suite]];
-            [self append:stableSocket ?
-                @"Checking a kernel read, write, restore, and 128 socket reads." :
-                @"Verifying read, write, allocation and exact restore."];
-            status = krw_run_probe();
-            if (status != KRWStatusOK) {
-                NSString *proofError = [krw_last_error() copy];
-                if (stableSocket) {
-                    int closeStatus = krw_deinit();
-                    if (closeStatus != KRWStatusOK) {
-                        [self append:[NSString stringWithFormat:
-                            @"Cleanup failed: %@", krw_last_error()]];
-                    }
-                }
-                [self appendStage:@"FAIL"];
-                [self append:proofError ?: @"Conformance failed."];
-                [self finish:status];
-                return;
-            }
-        }
-
         KRWInfo info = krw_info();
-        if (stableSocket) {
-            status = krw_deinit();
-            if (status != KRWStatusOK) {
-                [self appendStage:@"FAIL"];
-                [self append:[NSString stringWithFormat:
-                    @"Socket cleanup failed: %@", krw_last_error()]];
-                [self finish:status];
-                return;
-            }
-        }
-        [self appendStage:@"PASS"];
-        [self append:[NSString stringWithFormat:@"%@ passed.", suite]];
+        [self appendStage:@"READY"];
+        [self append:@"Universal kernel buffer read/write is active."];
         [self append:[NSString stringWithFormat:
-            @"Kernel base: %#llx\nKernel slide: %#llx\nCapabilities: %#llx",
-            info.kernelBase, info.kernelSlide, info.capabilities]];
+            @"Kernel base: %#llx\nKernel slide: %#llx",
+            info.kernelBase, info.kernelSlide]];
         [self finish:KRWStatusOK];
     });
 }
