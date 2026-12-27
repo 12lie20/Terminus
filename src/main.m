@@ -153,23 +153,10 @@ static NSString *SystemValue(const char *name)
     [self append:@"Resolving KASLR and preparing the kernel primitive."];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
-        BOOL kaslrOnly = [arguments containsObject:@"--kaslr-only"];
         krw_log_block_t logger = ^(NSString *line) {
             [self appendLog:line];
         };
         int status = krw_init(logger);
-
-        if (status == KRWStatusSlideStaged) {
-            if (kaslrOnly) {
-                [self appendStage:@"PASS"];
-                [self append:@"KASLR slide resolved and cached for this boot."];
-                [self finish:KRWStatusOK];
-                return;
-            }
-            [self append:@"KASLR slide cached. Continuing initialization."];
-            status = krw_init(logger);
-        }
         if (status != KRWStatusOK) {
             [self appendStage:@"FAIL"];
             [self append:krw_last_error() ?: @"Initialization failed."];

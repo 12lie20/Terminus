@@ -36,7 +36,6 @@ def main() -> None:
         ("iPhone12,8", "24A446"),
         ("iPhone19,2", "24A446"),
         ("iPhone19,4", "24A94425"),
-        ("iPhone19,4", "24C65"),
     ):
         assert f'"{machine}"' in profiles
         assert f'"{build}"' in profiles
@@ -46,6 +45,7 @@ def main() -> None:
     private = read(KRW / "krw_internal.h")
     app = read(SRC / "main.m")
     api = read(KRW / "krw_api.m")
+    private_impl = read(KRW / "krw_private.m")
     assert "@interface KRWContext" not in public
     assert "@interface KRWContext" in private
     assert 'setTitle:@"START"' in app
@@ -60,9 +60,12 @@ def main() -> None:
     ):
         assert symbol not in public
         assert symbol in private_api
+        assert symbol not in api
+        assert symbol in private_impl
     assert "KRWCapabilities" not in public
     assert "KRWTargetFeature" not in public
     assert "krw_kzero64" not in public
+    assert "KRWStatusSlideStaged" not in public
     assert public.count("FOUNDATION_EXPORT") == 7
     assert "activateUniversalPrimitiveWithError" in api
     assert "[gContext readAtAddress:address" in api
@@ -80,14 +83,27 @@ def main() -> None:
     assert "kaslr_slide.c in Sources" in project
     assert "leak.c in Sources" in project
     assert "grabkernel.m in Sources" in project
+    assert "krw_private.m in Sources" in project
     assert "libkrw_conformance" not in project
 
     engine = read(KRW / "krw.m")
+    transport = read(KRW / "transport.m")
+    transport_header = read(KRW / "transport.h")
     readme = read(ROOT / "readme.md")
-    assert "KRWPrimitiveRouteModeled" in engine
-    assert "KRWPrimitiveRouteSocket" in engine
+    assert "_readPrimitive = KRWModeledRead" in engine
+    assert "_writePrimitive = KRWModeledWrite" in engine
+    assert "_readPrimitive = KRWSocketRead" in engine
+    assert "_writePrimitive = KRWSocketWrite" in engine
     assert "runProofWithError" not in engine
     assert "runBulkProbeWithError" not in engine
+    assert "krw-relay-before.bin" not in engine
+    assert "krw-session.txt" not in engine
+    assert "_transcript" not in engine
+    assert '"24C65"' not in profiles
+    assert "krw-load-journal.txt" not in transport
+    assert "KRWAppendLoadJournal" not in transport
+    assert "beginBufferedJournal" not in transport_header
+    assert "beginBatchedJournal" not in transport_header
     for flag in (
         "--krw-proof",
         "--fast-bulk-rw-proof",

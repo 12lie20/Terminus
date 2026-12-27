@@ -1131,7 +1131,6 @@ void RCDuoWorkerIOServer(void) {
         return;
     }
     int init = krw_init(nil);
-    if (init == KRWStatusSlideStaged) init = krw_init(nil);
     if (init != KRWStatusOK) {
         fprintf(stderr,
             "RC DUO WORKER_IO server_init=%d error=%s\n",

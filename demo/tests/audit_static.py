@@ -23,6 +23,7 @@ def main() -> None:
     assert "grabkernel.m in Sources" in project
     assert "libkrw_conformance" not in project
     assert "krw_private.h" in project
+    assert "krw_private.m in Sources" in project
     assert (KRW / "krw.m").is_file()
 
     runner = read(APP / "demo_run.m")

@@ -9,7 +9,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) uint64_t runtimeKernelBase;
 @property(nonatomic, readonly) uint64_t scratchAddress;
 @property(nonatomic, readonly, getter=isReady) BOOL ready;
-@property(nonatomic, readonly, getter=isStaged) BOOL staged;
 @property(nonatomic, readonly, copy) NSString *lastError;
 
 - (instancetype)initWithLogger:(krw_log_block_t)logger;
@@ -35,7 +34,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readwrite, getter=isReady) BOOL ready;
 @property(nonatomic, readonly, getter=isUniversalPrimitiveActive)
     BOOL universalPrimitiveActive;
-@property(nonatomic, readonly) uint64_t features;
 @property(nonatomic, readonly) size_t bulkReadWindowSize;
 @property(nonatomic, readonly) uint64_t reversibleScratchBase;
 @property(nonatomic, readonly) size_t reversibleScratchSize;

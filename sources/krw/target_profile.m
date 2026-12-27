@@ -7,8 +7,7 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "ipad16,1-24B156",
         .machine = "iPad16,1",
         .build = "24B156",
-        .features = KRWTargetFeatureMappedRead |
-            KRWTargetFeatureMappedWrite,
+        .transientZeroWrite = NO,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x45a8000ULL,
         .traceRingBase = 0xfffffff00b56e790ULL,
@@ -60,9 +59,7 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,1-24B156",
         .machine = "iPhone12,1",
         .build = "24B156",
-        .features = KRWTargetFeatureTransientZeroWrite |
-            KRWTargetFeatureMappedRead |
-            KRWTargetFeatureMappedWrite,
+        .transientZeroWrite = YES,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3fe8000ULL,
         .traceRingBase = 0xfffffff00afb3190ULL,
@@ -129,9 +126,7 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,3-24B156",
         .machine = "iPhone12,3",
         .build = "24B156",
-        .features = KRWTargetFeatureTransientZeroWrite |
-            KRWTargetFeatureMappedRead |
-            KRWTargetFeatureMappedWrite,
+        .transientZeroWrite = YES,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3ff8000ULL,
         .traceRingBase = 0xfffffff00afc3510ULL,
@@ -182,9 +177,7 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,8-24B156",
         .machine = "iPhone12,8",
         .build = "24B156",
-        .features = KRWTargetFeatureTransientZeroWrite |
-            KRWTargetFeatureMappedRead |
-            KRWTargetFeatureMappedWrite,
+        .transientZeroWrite = YES,
         .staticKernelBase = 0xfffffff00700c000ULL,
         // __LINKINFO begins at 0xfffffff00af5c000, the same measured image
         // boundary convention as the 24A446 profile below.
@@ -247,9 +240,7 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone12,8-24A446",
         .machine = "iPhone12,8",
         .build = "24A446",
-        .features = KRWTargetFeatureTransientZeroWrite |
-            KRWTargetFeatureMappedRead |
-            KRWTargetFeatureMappedWrite,
+        .transientZeroWrite = YES,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3f0c000ULL,
         .traceRingBase = 0xfffffff00aed8b80ULL,
@@ -309,9 +300,7 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone19,2-24A446",
         .machine = "iPhone19,2",
         .build = "24A446",
-        .features = KRWTargetFeatureTransientZeroWrite |
-            KRWTargetFeatureMappedRead |
-            KRWTargetFeatureMappedWrite,
+        .transientZeroWrite = YES,
         .staticKernelBase = 0xfffffe000700c000ULL,
         .imageSize = 0x49e0000ULL,
         .traceRingBase = 0xfffffe000b9a5c68ULL,
@@ -360,9 +349,7 @@ static const KRWTargetProfile kProfiles[] = {
         .identifier = "iphone19,4-24A94425",
         .machine = "iPhone19,4",
         .build = "24A94425",
-        .features = KRWTargetFeatureTransientZeroWrite |
-            KRWTargetFeatureMappedRead |
-            KRWTargetFeatureMappedWrite,
+        .transientZeroWrite = YES,
         .staticKernelBase = 0xfffffe000700c000ULL,
         .imageSize = 0x49e4000ULL,
         .traceRingBase = 0xfffffe000b9a9c68ULL,
@@ -411,45 +398,6 @@ static const KRWTargetProfile kProfiles[] = {
         .zeroTemplateSHA256 =
             "c12e9328a4a7a0c16a402ad9a9706ba77c3a480853ebaab8f4db116c8747b83d",
         .zeroMapCount = 2,
-    },
-    {
-        .identifier = "iphone19,4-24C65",
-        .machine = "iPhone19,4",
-        .build = "24C65",
-        .features = 0,
-        .staticKernelBase = 0xfffffe000700c000ULL,
-        .imageSize = 0x4a6c000ULL,
-        .traceRingBase = 0xfffffe000ba32690ULL,
-        .traceRingCounter = 0xfffffe000ba4a690ULL,
-        .scratchBase = 0xfffffe000ba47690ULL,
-        .scratchSize = 0x3000ULL,
-        .hostVMInfo64ControlBase = 0xfffffe000b7cc130ULL,
-        .hostVMInfo64DataBase = 0xfffffe000b8cd008ULL,
-        .hostVMInfo64Size = 0x1a0,
-        .readPostObjectLinkOffset = 0,
-        .readSinkLowPlane = 235,
-        .readSinkHighPlane = 236,
-        .hwxCPUSubtype = 11,
-        .readTemplate = "read_template",
-        .readTemplateSize = 65536,
-        .readTemplateSHA256 =
-            "40105d616b233d7cc629b5ab58f213d419ae00c2840d3d5771ce337b08cb1e24",
-        .writeTemplate = "write_max_template",
-        .writeTemplateSize = 81920,
-        .writeTemplateSHA256 =
-            "e42142a4703dc6f575eda8ce3b3044a77a4b35b51b22a731455c3585d188e280",
-        .writeLowPlane = 0,
-        .writeHighPlane = 0,
-        .exactBindVectorOffset = 0,
-        .exactWriteTemplate = "write_exact6_template",
-        .exactWriteTemplateSize = 81920,
-        .exactWriteTemplateSHA256 =
-            "8c176a4379c7c7ad30558ba5452c3f1f573f7b3bb430ddff48ae14a08cc8b636",
-        .zeroTemplate = "zero_template",
-        .zeroTemplateSize = 65536,
-        .zeroTemplateSHA256 =
-            "2b75edc7f48c90260ede274c2934d835d4e3f9b918fd11e82a9aca9c5af44d63",
-        .zeroMapCount = 1,
     },
 };
 

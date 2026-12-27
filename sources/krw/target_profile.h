@@ -2,20 +2,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Internal differences that change how the carrier operates. The profile owns
-// these bits for the life of the process. Public callers do not inspect them:
-// krw_init succeeds only after it can provide universal buffer read and write.
-typedef NS_OPTIONS(uint64_t, KRWTargetFeatures) {
-    KRWTargetFeatureTransientZeroWrite = 1ULL << 0,
-    KRWTargetFeatureMappedRead = 1ULL << 1,
-    KRWTargetFeatureMappedWrite = 1ULL << 2,
-};
-
 typedef struct {
     const char *identifier;
     const char *machine;
     const char *build;
-    uint64_t features;
+    // YES when an exact store clears its qword before applying unsigned max.
+    BOOL transientZeroWrite;
 
     // The disclosure validates its exact kernelcache against the running
     // build, then this profile independently seals the expected static base.

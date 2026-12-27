@@ -67,6 +67,8 @@ state before returning to the caller. The public API in
 `krw_kwritebuf` then accept unaligned byte ranges that can cross kernel pages.
 Callers do not select profiles, manage bulk sessions, or choose write
 carriers. Carrier-specific operations used by the bundled demo are private.
+The optional logger receives status text in memory. Terminus does not persist
+kernel operation transcripts or relay contents.
 
 On iPad mini (A17 Pro), `iPad16,1`, and iPhone SE (2nd generation),
 `iPhone12,8`, with build `24B156`, `krw_init` uses ANE to set up one Unix

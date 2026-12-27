@@ -6,7 +6,6 @@ typedef void (^krw_log_block_t)(NSString *line);
 
 typedef NS_ENUM(NSInteger, KRWStatus) {
     KRWStatusOK = 0,
-    KRWStatusSlideStaged = 1,
     KRWStatusNotReady = -1,
     KRWStatusInvalidArgument = -2,
     KRWStatusOutOfRange = -3,
