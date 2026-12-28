@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - 'experimental/iphone17-4-24B156'
+      - 'exp/iphone17-4-zero-s9-h18'
 
 jobs:
   build:
