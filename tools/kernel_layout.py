@@ -528,32 +528,50 @@ def derive_trace(graphics: Image) -> tuple[int, int, Section]:
     return ring, counter, common
 
 
-def derive_scratch(kernel: Image, ane_name: str,
-                   trace_ring: int, trace_counter: int) -> tuple[int, str]:
+def scratch_candidates(kernel: Image, ane_name: str,
+                       trace_ring: int,
+                       trace_counter: int) -> list[tuple[int, str]]:
     size = 0x3000
     kernel_text = kernel.segment("__TEXT")
-    if ane_name.endswith("AppleH11ANEInterface"):
-        data = kernel.segment("__DATA")
-        bss = data.section("__bss")
-        scratch = (data.end - size) & ~0xFFF
-        if scratch < bss.end or scratch + size > data.end:
-            raise ValueError("kernel __DATA has no 0x3000-byte linker tail")
-        if any(section.size and section.end > scratch and
-               section.vmaddr < scratch + size for section in data.sections):
-            raise ValueError("kernel scratch overlaps an owned __DATA section")
-        return scratch, "kernel __DATA linker tail"
-
     address_prefix = kernel_text.vmaddr >> 40
-    if ane_name.endswith("AppleH16ANEInterface") and address_prefix == 0xFFFFFE:
-        linkinfo = kernel.segment("__LINKINFO")
-        return linkinfo.vmaddr - size, "anonymous prelink tail before __LINKINFO"
+    if not (ane_name.endswith("AppleH11ANEInterface") or
+            ane_name.endswith("AppleH16ANEInterface")):
+        raise ValueError(f"unsupported ANE interface for scratch: {ane_name}")
 
-    if ane_name.endswith("AppleH16ANEInterface"):
-        scratch = trace_counter - size
-        if scratch < trace_ring or scratch + size > trace_counter:
-            raise ValueError("graphics trace tail cannot hold kernel scratch")
-        return scratch, "final 0x3000 bytes of the graphics trace ring"
-    raise ValueError(f"unsupported ANE interface for scratch: {ane_name}")
+    candidates: dict[str, int] = {}
+    data = kernel.segment("__DATA")
+    try:
+        bss = data.section("__bss")
+    except ValueError:
+        bss = None
+    if bss:
+        data_pad = (data.end - size) & ~0xFFF
+        if (data_pad >= bss.end and data_pad + size <= data.end and
+                not any(section.size and section.end > data_pad and
+                        section.vmaddr < data_pad + size
+                        for section in data.sections)):
+            candidates["kernel __DATA linker tail"] = data_pad
+    ring_tail = trace_counter - size
+    if ring_tail >= trace_ring and ring_tail + size <= trace_counter:
+        candidates["final 0x3000 bytes of the graphics trace ring"] = ring_tail
+    linkinfo = kernel.segment("__LINKINFO")
+    if linkinfo.vmaddr >= size:
+        candidates["anonymous prelink tail before __LINKINFO"] = \
+            linkinfo.vmaddr - size
+
+    if address_prefix == 0xFFFFFE:
+        order = ("anonymous prelink tail before __LINKINFO",
+                 "final 0x3000 bytes of the graphics trace ring",
+                 "kernel __DATA linker tail")
+    elif ane_name.endswith("AppleH16ANEInterface"):
+        order = ("final 0x3000 bytes of the graphics trace ring",
+                 "kernel __DATA linker tail",
+                 "anonymous prelink tail before __LINKINFO")
+    else:
+        order = ("kernel __DATA linker tail",
+                 "final 0x3000 bytes of the graphics trace ring",
+                 "anonymous prelink tail before __LINKINFO")
+    return [(candidates[kind], kind) for kind in order if kind in candidates]
 
 
 def validate_scratch(blob: bytes, root: tuple[Segment, ...],
@@ -615,10 +633,18 @@ def derive(blob: bytes, machine: str, build: str) -> dict[str, object]:
     kernel_exec = kernel.segment("__TEXT_EXEC")
     linkinfo = kernel.segment("__LINKINFO")
     trace_ring, trace_counter, trace_common = derive_trace(graphics)
-    scratch, scratch_kind = derive_scratch(
-        kernel, ane_name, trace_ring, trace_counter
-    )
-    validate_scratch(blob, root, members, scratch, scratch_kind)
+    scratch = 0
+    scratch_kind = ""
+    for candidate, kind in scratch_candidates(
+            kernel, ane_name, trace_ring, trace_counter):
+        try:
+            validate_scratch(blob, root, members, candidate, kind)
+        except ValueError:
+            continue
+        scratch, scratch_kind = candidate, kind
+        break
+    if not scratch:
+        raise ValueError("no structurally unused 0x3000-byte scratch range")
 
     host_signature, host_control, host_data_from_code, host_variant = \
         find_host_stats(blob, kernel_exec)

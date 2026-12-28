@@ -94,7 +94,7 @@ typedef struct {
 }
 
 - (BOOL)supportsStableSocketCarrier {
-    return _target.family != KRWANEFamilyUnknown &&
+    return _target.hwxCPUSubtype != 0 &&
         _target.socketCompatible &&
         _target.socketPIDHashDescriptor != 0 &&
         _target.socketApertureCountPointer != 0 &&

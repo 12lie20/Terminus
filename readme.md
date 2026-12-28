@@ -14,8 +14,9 @@ RemoteCall access to and interaction with SpringBoard.
 
 ## Device support
 
-Terminus checks support from the kernelcache and ANE interface at runtime. The
-following device/build pairs have completed separate hardware validation:
+Terminus checks support from the exact kernelcache and the live ANE hardware
+description at runtime. The following device/build pairs have completed
+separate hardware validation:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
@@ -37,13 +38,14 @@ The runtime kernel resolver finds moving globals from instruction flow, Mach-O
 sections and chained pointers in the exact kernelcache. The HWX parser resolves
 read, zero, maximum-write and exact-write patch locations from model symbols,
 relocations and graph structure. The write path contains no fixed model file
-offsets. The remaining ANE family constants describe carrier behavior, not a
-device or OS build.
+offsets. The app reads the live ANE architecture from AppleNeuralEngine, then
+combines its HWX subtype with the carrier geometry derived from the ANE driver.
+That pair selects one sealed model set. It does not select by machine or build.
 
 Those details can differ between devices and builds. Model admission varies as
-well: some ANE families load precompiled carriers directly, while H12 uses a
-compiler-created clone. Unknown kernel signatures or ANE family combinations
-fail before ANE initialization.
+well: most carriers load directly, while the native H12 and H13 carriers use a
+compiler-created clone. Unknown kernel signatures, live ANE subtypes, or
+carrier combinations fail before the first model load.
 
 The `iPhone19,2` / `24A446` path is runtime-validated on iPhone 18 Pro. Its
 `arm64e.x1` kernel layout, H18 carrier planes, scratch window, kernel buffer

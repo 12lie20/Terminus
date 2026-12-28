@@ -158,6 +158,11 @@ static NSDictionary<NSString *, NSNumber *> *KernelLayoutRecord(
         @"ack_control": @(layout->bulkReadAckControlBase),
         @"ack_data": @(layout->bulkReadAckDataBase),
         @"ane_generation": @(layout->aneGeneration),
+        @"read_post_link": @(layout->readPostObjectLinkOffset),
+        @"read_low_plane": @(layout->readSinkLowPlane),
+        @"read_high_plane": @(layout->readSinkHighPlane),
+        @"write_low_plane": @(layout->writeLowPlane),
+        @"write_high_plane": @(layout->writeHighPlane),
     };
 }
 
@@ -176,6 +181,11 @@ static BOOL KernelLayoutFromRecord(NSDictionary *record,
     if (![record isKindOfClass:NSDictionary.class] || !layout) return NO;
     memset(layout, 0, sizeof(*layout));
     uint64_t aneGeneration = 0;
+    uint64_t readPostLink = 0;
+    uint64_t readLowPlane = 0;
+    uint64_t readHighPlane = 0;
+    uint64_t writeLowPlane = 0;
+    uint64_t writeHighPlane = 0;
     BOOL loaded =
         KernelLayoutValue(record, @"static_kernel_base",
                           &layout->staticKernelBase) &&
@@ -208,8 +218,20 @@ static BOOL KernelLayoutFromRecord(NSDictionary *record,
         KernelLayoutValue(record, @"ack_data",
                           &layout->bulkReadAckDataBase) &&
         KernelLayoutValue(record, @"ane_generation", &aneGeneration) &&
-        aneGeneration <= UINT32_MAX;
+        KernelLayoutValue(record, @"read_post_link", &readPostLink) &&
+        KernelLayoutValue(record, @"read_low_plane", &readLowPlane) &&
+        KernelLayoutValue(record, @"read_high_plane", &readHighPlane) &&
+        KernelLayoutValue(record, @"write_low_plane", &writeLowPlane) &&
+        KernelLayoutValue(record, @"write_high_plane", &writeHighPlane) &&
+        aneGeneration <= UINT32_MAX && readPostLink <= UINT32_MAX &&
+        readLowPlane <= UINT32_MAX && readHighPlane <= UINT32_MAX &&
+        writeLowPlane <= UINT32_MAX && writeHighPlane <= UINT32_MAX;
     layout->aneGeneration = (uint32_t)aneGeneration;
+    layout->readPostObjectLinkOffset = (uint32_t)readPostLink;
+    layout->readSinkLowPlane = (uint32_t)readLowPlane;
+    layout->readSinkHighPlane = (uint32_t)readHighPlane;
+    layout->writeLowPlane = (uint32_t)writeLowPlane;
+    layout->writeHighPlane = (uint32_t)writeHighPlane;
     return loaded;
 }
 
@@ -319,7 +341,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     uint64_t base = 0;
     uint64_t scratchEnd = 0;
     uint64_t reservedEnd = 0;
-    if (_target.family == KRWANEFamilyUnknown || self.scratchAddress == 0 ||
+    if (_target.hwxCPUSubtype == 0 || self.scratchAddress == 0 ||
         __builtin_add_overflow(self.scratchAddress,
                                KRWReversibleScratchOffset, &base) ||
         __builtin_add_overflow(self.scratchAddress,
@@ -426,7 +448,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         return;
     }
     NSMutableDictionary<NSString *, id> *record = [@{
-        @"schema": @2,
+        @"schema": @3,
         @"machine": machine,
         @"build": build,
         @"slide": @(slide),
@@ -475,8 +497,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
     uint32_t sourceSubtype = KRWRead32(data, 8);
     if (KRWRead32(data, 0) != 0xbeefface || KRWRead32(data, 4) != 0x80 ||
-        !_target.hwxCPUSubtype ||
-        (sourceSubtype != 7 && sourceSubtype != _target.hwxCPUSubtype)) {
+        !_target.hwxCPUSubtype || !sourceSubtype) {
         [self fail:[NSString stringWithFormat:@"template %@ header mismatch", name]
               code:10 error:error];
         return nil;
@@ -495,12 +516,12 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 }
 
 - (BOOL)loadTemplates:(NSError **)error {
-    if (_target.family == KRWANEFamilyUnknown) {
+    if (_target.hwxCPUSubtype == 0) {
         return [self fail:@"runtime target is not resolved"
                          code:10 error:error];
     }
     BOOL nativeRead =
-        _target.readCarrierKind == KRWReadCarrierNativeH12;
+        _target.readCarrierKind == KRWReadCarrierNative;
     if (_readTemplate && _writeTemplate && _exactWriteTemplate &&
         _zeroTemplate && _zeroMapLayoutReady &&
         _maximumWriteLayoutReady && _exactWriteLayoutReady &&
@@ -611,6 +632,12 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         return [self fail:@"could not identify the running machine and build"
                          code:11 error:error];
     }
+    uint32_t hwxCPUSubtype = 0;
+    NSString *subtypeError = nil;
+    if (!KRWReadANECPUSubtype(&hwxCPUSubtype, &subtypeError)) {
+        return [self fail:subtypeError ?: @"could not read the ANE CPU subtype"
+                         code:11 error:error];
+    }
 
     NSDictionary<NSString *, id> *binding = CurrentBootBinding();
     NSDictionary<NSString *, id> *cached =
@@ -619,14 +646,15 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     uint64_t base = 0;
     BOOL haveSlide = NO;
     KRWKernelLayout cachedLayout = {0};
-    if ([cached[@"schema"] unsignedIntValue] == 2 &&
+    if ([cached[@"schema"] unsignedIntValue] == 3 &&
         [cached[@"machine"] isEqualToString:machine] &&
         [cached[@"build"] isEqualToString:build] &&
         BootBindingMatches(cached, binding) &&
         KernelLayoutFromRecord(cached[@"kernel_layout"], &cachedLayout)) {
         slide = [cached[@"slide"] unsignedLongLongValue];
         base = [cached[@"runtime_base"] unsignedLongLongValue];
-        if (KRWTargetConfigure(&cachedLayout, &_target, nil) &&
+        if (KRWTargetConfigure(&cachedLayout, hwxCPUSubtype,
+                               &_target, nil) &&
             ValidSlideFields(&_target, slide, base)) {
             haveSlide = YES;
         }
@@ -693,7 +721,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         slide = result.slide;
         base = result.runtimeKernelBase;
         NSString *targetError = nil;
-        if (!KRWTargetConfigure(&result.kernelLayout, &_target,
+        if (!KRWTargetConfigure(&result.kernelLayout, hwxCPUSubtype,
+                                &_target,
                                 &targetError)) {
             return [self fail:[NSString stringWithFormat:
                 @"kernelcache target derivation failed: %@",
@@ -712,13 +741,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         [self emit:@"KASLR resolved; preparing kernel access"];
     }
 
-    if (_target.family == KRWANEFamilyUnknown) {
+    if (_target.hwxCPUSubtype == 0) {
         return [self fail:@"runtime target derivation did not complete"
                          code:13 error:error];
     }
     [self emit:[NSString stringWithFormat:
-        @"KRW target derived: %@ (%@/%@)",
-        KRWTargetFamilyName(&_target), machine, build]];
+        @"KRW target derived: %@, ANE subtype %u (%@/%@)",
+        KRWTargetPlanName(&_target), hwxCPUSubtype, machine, build]];
     if (![self loadTemplates:error]) return NO;
 
     uint64_t scratch = 0;
@@ -748,11 +777,11 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     self.runtimeKernelBase = base;
     self.scratchAddress = scratch;
     self.ready = YES;
-    const BOOL isH12 = (_target.readCarrierKind == KRWReadCarrierNativeH12);
+    const BOOL isH12 = _target.hwxCPUSubtype == 3;
     const BOOL usesComposedExact = _target.transientZeroWrite;
     if (usesComposedExact && !isH12) {
-        // H18 uses its validated zero carrier followed by the unsigned-max
-        // carrier. It does not need the direct exact-write scratch graph.
+        // These plans use a validated zero carrier followed by the
+        // unsigned-max carrier. They do not need the direct exact-write graph.
         _exactScratchReady = YES;
         _exactDescriptorVectorNeedsRepair = NO;
     } else {

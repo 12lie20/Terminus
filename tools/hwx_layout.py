@@ -313,10 +313,11 @@ def resolve_native_read(image: HWXImage) -> dict[str, object]:
         indices = [index for index, planar_map in enumerate(inputs)
                    if planar_map.group_symbol == group]
         maps = [inputs[index] for index in indices]
+        planes = {planar_map.plane for planar_map in maps}
         if (len(maps) == 4 and indices == list(range(indices[0], indices[0] + 4)) and
                 all(planar_map.assignment == 0 and planar_map.additive == 0
                     for planar_map in maps) and
-                {planar_map.plane for planar_map in maps} == {235, 236, 251, 252}):
+                planes in ({235, 236, 251, 252}, {237, 238, 251, 252})):
             candidates.append((indices[0], maps))
     if len(candidates) != 1:
         raise ValueError(
@@ -610,16 +611,17 @@ def resolve_exact_write(image: HWXImage) -> dict[str, object]:
 
 def layout_for(image: HWXImage) -> dict[str, object]:
     name = image.path.name
-    if name == "read_h12_template.hwx":
+    if name in {"read_h12_template.hwx", "read_h13_template.hwx"}:
         return {"kind": "native_read", **resolve_native_read(image)}
-    if name == "read_template.hwx":
+    if name in {"read_template.hwx", "read_s6_template.hwx",
+                "read_s9_template.hwx"}:
         return {"kind": "generic_read", **resolve_generic_read(image)}
     if name == "write_max_template.hwx":
         return {"kind": "maximum_write", **resolve_maximum_write(image)}
     if name == "write_exact6_template.hwx":
         return {"kind": "exact_write", **resolve_exact_write(image)}
     if name in {"zero_template.hwx", "zero_h12_template.hwx",
-                "zero_h18_template.hwx"}:
+                "zero_h18_template.hwx", "zero_s6_template.hwx"}:
         return {"kind": "zero_write", **resolve_zero(image)}
     raise ValueError(f"{name}: template role is not known")
 

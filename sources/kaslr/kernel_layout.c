@@ -44,6 +44,7 @@ typedef struct {
     KRWImage root;
     KRWImage kernel;
     KRWImage graphics;
+    KRWImage ane;
     uint32_t aneGeneration;
 } KRWCollection;
 
@@ -258,6 +259,7 @@ static int KRWParseCollection(const KRWReader *reader,
     size_t aneMatches = 0;
     size_t kernelFileoff = 0;
     size_t graphicsFileoff = 0;
+    size_t aneFileoff = 0;
     for (uint32_t index = 0; index < header->ncmds; ++index) {
         struct load_command command;
         memcpy(&command, reader->bytes + cursor, sizeof(command));
@@ -280,10 +282,12 @@ static int KRWParseCollection(const KRWReader *reader,
             } else if (strcmp(name,
                     "com.apple.driver.AppleH11ANEInterface") == 0) {
                 collection->aneGeneration = KRWANEGenerationH11;
+                aneFileoff = (size_t)memberFileoff;
                 ++aneMatches;
             } else if (strcmp(name,
                     "com.apple.driver.AppleH16ANEInterface") == 0) {
                 collection->aneGeneration = KRWANEGenerationH16;
+                aneFileoff = (size_t)memberFileoff;
                 ++aneMatches;
             }
         }
@@ -297,7 +301,9 @@ static int KRWParseCollection(const KRWReader *reader,
     if (KRWParseImage(reader, kernelFileoff,
                       &collection->kernel, reason, reasonSize) != 0 ||
         KRWParseImage(reader, graphicsFileoff,
-                      &collection->graphics, reason, reasonSize) != 0) {
+                      &collection->graphics, reason, reasonSize) != 0 ||
+        KRWParseImage(reader, aneFileoff,
+                      &collection->ane, reason, reasonSize) != 0) {
         return -1;
     }
     return 0;
@@ -385,6 +391,472 @@ static uint32_t KRWCodeWord(const uint8_t *code, size_t offset)
     uint32_t value = 0;
     memcpy(&value, code + offset, sizeof(value));
     return value;
+}
+
+typedef struct {
+    uint32_t frameSize;
+    uint32_t slots[32];
+    bool saved[32];
+} KRWANEPrologue;
+
+typedef struct {
+    uint32_t reg;
+    uint32_t offset;
+    uint32_t adjustment;
+} KRWANESavedRegister;
+
+static bool KRWBranchTarget(uint64_t pc, uint32_t instruction,
+                            uint64_t *target)
+{
+    if ((instruction & 0xfc000000u) != 0x94000000u) return false;
+    const int64_t immediate = KRWSignExtend(
+        instruction & 0x03ffffffu, 26) << 2;
+    *target = pc + (uint64_t)immediate;
+    return true;
+}
+
+static bool KRWFindFunctionStart(const uint8_t *code, size_t length,
+                                 size_t offset, size_t *start)
+{
+    if (offset >= length || (offset & 3u)) return false;
+    for (;;) {
+        if (KRWCodeWord(code, offset) == 0xd503245fu) {
+            *start = offset;
+            return true;
+        }
+        if (offset < 4) return false;
+        offset -= 4;
+    }
+}
+
+static bool KRWFindUniqueCaller(const uint8_t *code, size_t length,
+                                uint64_t vmaddr, uint64_t target,
+                                size_t *caller)
+{
+    bool found = false;
+    size_t selected = 0;
+    for (size_t offset = 0; offset + 4 <= length; offset += 4) {
+        uint64_t branchTarget = 0;
+        if (!KRWBranchTarget(vmaddr + offset, KRWCodeWord(code, offset),
+                             &branchTarget) || branchTarget != target) {
+            continue;
+        }
+        size_t start = 0;
+        if (!KRWFindFunctionStart(code, length, offset, &start) ||
+            (found && start != selected)) return false;
+        found = true;
+        selected = start;
+    }
+    if (found) *caller = selected;
+    return found;
+}
+
+static bool KRWDecodeSTPX(uint32_t instruction, bool *preindexed,
+                          int32_t *offset, uint32_t *first,
+                          uint32_t *second)
+{
+    const uint32_t mode = instruction & 0xffc00000u;
+    if ((mode != 0xa9000000u && mode != 0xa9800000u) ||
+        ((instruction >> 5) & 0x1fu) != 31) return false;
+    *preindexed = mode == 0xa9800000u;
+    *offset = (int32_t)KRWSignExtend((instruction >> 15) & 0x7fu, 7) * 8;
+    *first = instruction & 0x1fu;
+    *second = (instruction >> 10) & 0x1fu;
+    return true;
+}
+
+static bool KRWDecodeSubSP(uint32_t instruction, uint32_t *amount)
+{
+    if ((instruction & 0xff0003ffu) != 0xd10003ffu) return false;
+    uint32_t value = (instruction >> 10) & 0xfffu;
+    if (instruction & (1u << 22)) value <<= 12;
+    *amount = value;
+    return true;
+}
+
+static int KRWParseANEPrologue(const uint8_t *code, size_t length,
+                               size_t start, KRWANEPrologue *prologue)
+{
+    memset(prologue, 0, sizeof(*prologue));
+    KRWANESavedRegister saved[48] = {0};
+    size_t savedCount = 0;
+    uint32_t adjustment = 0;
+    const size_t end = start + 24 * 4 < length ?
+        start + 24 * 4 : length;
+    for (size_t offset = start; offset + 4 <= end; offset += 4) {
+        const uint32_t instruction = KRWCodeWord(code, offset);
+        bool preindexed = false;
+        int32_t pairOffset = 0;
+        uint32_t first = 0;
+        uint32_t second = 0;
+        uint32_t subtraction = 0;
+        if (KRWDecodeSTPX(instruction, &preindexed, &pairOffset,
+                          &first, &second)) {
+            if (preindexed) {
+                if (pairOffset >= 0 ||
+                    (uint32_t)(-pairOffset) > UINT32_MAX - adjustment) {
+                    return -1;
+                }
+                adjustment += (uint32_t)(-pairOffset);
+                pairOffset = 0;
+            }
+            if (pairOffset < 0 || savedCount + 2 > 48) return -1;
+            saved[savedCount++] = (KRWANESavedRegister){
+                first, (uint32_t)pairOffset, adjustment,
+            };
+            saved[savedCount++] = (KRWANESavedRegister){
+                second, (uint32_t)pairOffset + 8, adjustment,
+            };
+        } else if (KRWDecodeSubSP(instruction, &subtraction)) {
+            if (subtraction > UINT32_MAX - adjustment) return -1;
+            adjustment += subtraction;
+        }
+    }
+    if (adjustment == 0 || savedCount == 0) return -1;
+    prologue->frameSize = adjustment;
+    for (size_t index = 0; index < savedCount; ++index) {
+        if (saved[index].reg >= 31 || saved[index].adjustment > adjustment ||
+            saved[index].offset >
+                UINT32_MAX - (adjustment - saved[index].adjustment)) {
+            return -1;
+        }
+        prologue->slots[saved[index].reg] = adjustment -
+            saved[index].adjustment + saved[index].offset;
+        prologue->saved[saved[index].reg] = true;
+    }
+    return 0;
+}
+
+static bool KRWDecodeAddX(uint32_t instruction, uint32_t *destination,
+                          uint32_t *source, uint32_t *immediate)
+{
+    if ((instruction & 0xff000000u) != 0x91000000u) return false;
+    uint32_t value = (instruction >> 10) & 0xfffu;
+    if (instruction & (1u << 22)) value <<= 12;
+    *destination = instruction & 0x1fu;
+    *source = (instruction >> 5) & 0x1fu;
+    *immediate = value;
+    return true;
+}
+
+static bool KRWDecodeLDRX(uint32_t instruction, uint32_t *destination,
+                          uint32_t *source, uint32_t *offset)
+{
+    if ((instruction & 0xffc00000u) != 0xf9400000u) return false;
+    *destination = instruction & 0x1fu;
+    *source = (instruction >> 5) & 0x1fu;
+    *offset = ((instruction >> 10) & 0xfffu) * 8;
+    return true;
+}
+
+static bool KRWDecodeLDRW(uint32_t instruction, uint32_t *destination,
+                          uint32_t *source, uint32_t *offset)
+{
+    if ((instruction & 0xffc00000u) != 0xb9400000u) return false;
+    *destination = instruction & 0x1fu;
+    *source = (instruction >> 5) & 0x1fu;
+    *offset = ((instruction >> 10) & 0xfffu) * 4;
+    return true;
+}
+
+static bool KRWDecodeSTRX(uint32_t instruction, uint32_t *value,
+                          uint32_t *base, uint32_t *offset)
+{
+    if ((instruction & 0xffc00000u) != 0xf9000000u) return false;
+    *value = instruction & 0x1fu;
+    *base = (instruction >> 5) & 0x1fu;
+    *offset = ((instruction >> 10) & 0xfffu) * 8;
+    return true;
+}
+
+static bool KRWDecodeSTRW(uint32_t instruction, uint32_t *value,
+                          uint32_t *base, uint32_t *offset)
+{
+    if ((instruction & 0xffc00000u) != 0xb9000000u) return false;
+    *value = instruction & 0x1fu;
+    *base = (instruction >> 5) & 0x1fu;
+    *offset = ((instruction >> 10) & 0xfffu) * 4;
+    return true;
+}
+
+static bool KRWIsCMPWImmediate(uint32_t instruction, uint32_t immediate)
+{
+    return (instruction & 0xffc0001fu) == 0x7100001fu &&
+        ((instruction >> 10) & 0xfffu) == immediate;
+}
+
+static bool KRWIsMaximum(uint32_t instruction, uint32_t destination,
+                         uint32_t other)
+{
+    const uint32_t output = instruction & 0x1fu;
+    const uint32_t left = (instruction >> 5) & 0x1fu;
+    const uint32_t right = (instruction >> 16) & 0x1fu;
+    if ((instruction & 0xffe00000u) == 0x9ac00000u) {
+        return output == destination && left == destination && right == other;
+    }
+    return (instruction & 0xffe00c00u) == 0x9a800000u &&
+        ((instruction >> 12) & 0xfu) == 8 &&
+        output == destination && left == destination && right == other;
+}
+
+static int KRWFindANEReadFlow(const uint8_t *code, size_t length,
+                              uint32_t *resultRegister,
+                              uint32_t *linkOffset)
+{
+    size_t matches = 0;
+    uint32_t selectedRegister = 0;
+    uint32_t selectedLink = 0;
+    for (size_t offset = 20; offset + 25 * 4 <= length; offset += 4) {
+        if (!KRWIsCMPWImmediate(KRWCodeWord(code, offset), 0x101)) continue;
+        bool haveStore = false;
+        bool haveObjectLoad = false;
+        bool haveContextLoad = false;
+        uint32_t result = 0;
+        uint32_t context = 0;
+        uint32_t link = 0;
+        for (size_t back = offset; back > offset - 20; back -= 4) {
+            const uint32_t instruction = KRWCodeWord(code, back - 4);
+            uint32_t value = 0;
+            uint32_t base = 0;
+            uint32_t field = 0;
+            if (!haveStore &&
+                KRWDecodeSTRW(instruction, &value, &base, &field) &&
+                field == 0x94) {
+                result = base;
+                haveStore = true;
+            } else if (haveStore && !haveObjectLoad &&
+                       KRWDecodeLDRW(instruction, &value, &base, &field) &&
+                       field == 0x48) {
+                haveObjectLoad = true;
+            } else if (haveObjectLoad &&
+                       KRWDecodeLDRX(instruction, &value, &base, &field)) {
+                context = base;
+                link = field;
+                haveContextLoad = true;
+                break;
+            }
+        }
+        if (!haveContextLoad) continue;
+        bool envelope = false;
+        for (size_t next = offset + 4;
+             next < offset + 25 * 4 && next + 4 <= length; next += 4) {
+            uint32_t value = 0;
+            uint32_t base = 0;
+            uint32_t field = 0;
+            if (!KRWDecodeLDRX(KRWCodeWord(code, next),
+                               &value, &base, &field) ||
+                base != context || field != link + 8) continue;
+            const size_t storeEnd = next + 12 * 4 < length ?
+                next + 12 * 4 : length;
+            for (size_t store = next; store + 4 <= storeEnd; store += 4) {
+                if (KRWDecodeSTRW(KRWCodeWord(code, store),
+                                  &value, &base, &field) &&
+                    base == result && field == 0x90) {
+                    envelope = true;
+                    break;
+                }
+            }
+            if (envelope) break;
+        }
+        if (!envelope) continue;
+        ++matches;
+        selectedRegister = result;
+        selectedLink = link;
+    }
+    if (matches != 1) return -1;
+    *resultRegister = selectedRegister;
+    *linkOffset = selectedLink;
+    return 0;
+}
+
+static int KRWFindANEWriteFlow(const uint8_t *code, size_t length,
+                               uint32_t *pointerRegister)
+{
+    size_t matches = 0;
+    uint32_t selected = 0;
+    for (size_t offset = 0; offset + 5 * 4 <= length; offset += 4) {
+        uint32_t value = 0;
+        uint32_t pointer = 0;
+        uint32_t field = 0;
+        uint32_t other = 0;
+        uint32_t otherBase = 0;
+        uint32_t otherField = 0;
+        if (!KRWDecodeLDRX(KRWCodeWord(code, offset),
+                           &value, &pointer, &field) || field != 0 ||
+            !KRWDecodeLDRX(KRWCodeWord(code, offset + 4),
+                           &other, &otherBase, &otherField)) continue;
+        for (size_t delta = 2; delta <= 3; ++delta) {
+            uint32_t stored = 0;
+            uint32_t storeBase = 0;
+            uint32_t storeField = 0;
+            if (!KRWIsMaximum(KRWCodeWord(code, offset + delta * 4),
+                              value, other) ||
+                !KRWDecodeSTRX(KRWCodeWord(code, offset + (delta + 1) * 4),
+                               &stored, &storeBase, &storeField) ||
+                stored != value || storeBase != pointer || storeField != 0) {
+                continue;
+            }
+            ++matches;
+            selected = pointer;
+            break;
+        }
+    }
+    if (matches != 1) return -1;
+    *pointerRegister = selected;
+    return 0;
+}
+
+static bool KRWValidANEGeometry(const KRWKernelLayout *layout)
+{
+    const bool legacy = layout->readPostObjectLinkOffset == 0 &&
+        layout->readSinkLowPlane == 235 &&
+        layout->readSinkHighPlane == 236 &&
+        layout->writeLowPlane == 91 && layout->writeHighPlane == 92;
+    const uint32_t link = layout->readPostObjectLinkOffset;
+    const bool redirect = link >= 0x2600 && link <= 0x2738 &&
+        (link & 7u) == 0 && layout->readSinkLowPlane == 237 &&
+        layout->readSinkHighPlane == 238 &&
+        layout->writeLowPlane == 93 && layout->writeHighPlane == 94;
+    return legacy || redirect;
+}
+
+// The exact ANE driver supplies every input. A unique PlanarMap helper leads
+// to its immediate caller and consumer. Their saved-register stack slots,
+// measured in bytes from each final SP, identify the model plane that reaches
+// the read result and write pointer. The driver code also supplies the context
+// link offset. No device name, build, or profile contributes a value.
+static int KRWFindANEGeometry(const KRWReader *reader,
+                              const KRWSegment *text,
+                              KRWKernelLayout *layout,
+                              char *reason,
+                              size_t reasonSize)
+{
+    static const uint8_t helperSignature[] = {
+        0x30, 0x84, 0x40, 0xb9, 0x10, 0xf6, 0x7e, 0xd3,
+        0x1f, 0xc2, 0x30, 0xeb, 0xa3, 0xc1, 0x30, 0x8b,
+        0xb0, 0x01, 0x10, 0x8b, 0xb0, 0x75, 0xe5, 0xf2,
+        0x63, 0x00, 0x90, 0x9a, 0x62, 0x00, 0x00, 0xb9,
+    };
+    if (!KRWRange(reader, text->fileoff, text->filesize) ||
+        text->filesize > SIZE_MAX) {
+        return KRWFail(reason, reasonSize,
+                       "ANE __TEXT_EXEC exceeds kernelcache");
+    }
+    const uint8_t *code = reader->bytes + text->fileoff;
+    const size_t length = (size_t)text->filesize;
+    size_t helperMatches = 0;
+    size_t helperSite = 0;
+    for (size_t offset = 0;
+         offset + sizeof(helperSignature) <= length; offset += 4) {
+        if (memcmp(code + offset, helperSignature,
+                   sizeof(helperSignature)) != 0) continue;
+        ++helperMatches;
+        helperSite = offset;
+    }
+    if (helperMatches != 1) {
+        return KRWFail(reason, reasonSize,
+                       "ANE planar-helper signature count is %zu",
+                       helperMatches);
+    }
+    size_t helperStart = 0;
+    if (!KRWFindFunctionStart(code, length, helperSite, &helperStart)) {
+        return KRWFail(reason, reasonSize,
+                       "ANE planar-helper function start is missing");
+    }
+    const uint64_t helperAddress = text->vmaddr + helperStart;
+    size_t callerSite = 0;
+    if (!KRWFindUniqueCaller(code, length, text->vmaddr,
+                             helperAddress, &callerSite)) {
+        return KRWFail(reason, reasonSize,
+                       "ANE planar helper caller is missing or ambiguous");
+    }
+    const size_t immediateCaller = callerSite;
+    const uint64_t immediateAddress = text->vmaddr + immediateCaller;
+    size_t consumerSite = 0;
+    if (!KRWFindUniqueCaller(code, length, text->vmaddr,
+                             immediateAddress, &consumerSite)) {
+        return KRWFail(reason, reasonSize,
+                       "ANE planar consumer is missing or ambiguous");
+    }
+    KRWANEPrologue immediatePrologue;
+    KRWANEPrologue consumerPrologue;
+    if (KRWParseANEPrologue(code, length, immediateCaller,
+                            &immediatePrologue) != 0 ||
+        KRWParseANEPrologue(code, length, consumerSite,
+                            &consumerPrologue) != 0) {
+        return KRWFail(reason, reasonSize,
+                       "ANE planar frame prologue changed");
+    }
+
+    size_t helperCall = 0;
+    for (size_t offset = immediateCaller;
+         offset + 4 <= length; offset += 4) {
+        if (offset != immediateCaller &&
+            KRWCodeWord(code, offset) == 0xd503245fu) break;
+        uint64_t target = 0;
+        if (KRWBranchTarget(text->vmaddr + offset,
+                            KRWCodeWord(code, offset), &target) &&
+            target == helperAddress) {
+            helperCall = offset;
+            break;
+        }
+    }
+    uint32_t outputOffset = UINT32_MAX;
+    if (helperCall >= 6 * 4) {
+        for (size_t offset = helperCall - 6 * 4;
+             offset < helperCall; offset += 4) {
+            uint32_t destination = 0;
+            uint32_t source = 0;
+            uint32_t immediate = 0;
+            if (KRWDecodeAddX(KRWCodeWord(code, offset),
+                              &destination, &source, &immediate) &&
+                destination == 2 && source == 31) {
+                outputOffset = immediate;
+            }
+        }
+    }
+    uint32_t resultRegister = 0;
+    uint32_t linkOffset = 0;
+    uint32_t writeRegister = 0;
+    if (helperCall == 0 || outputOffset == UINT32_MAX ||
+        KRWFindANEReadFlow(code, length, &resultRegister, &linkOffset) != 0 ||
+        KRWFindANEWriteFlow(code, length, &writeRegister) != 0 ||
+        resultRegister >= 31 || writeRegister >= 31 ||
+        !consumerPrologue.saved[resultRegister] ||
+        !immediatePrologue.saved[writeRegister]) {
+        return KRWFail(reason, reasonSize,
+                       "ANE carrier data flow changed");
+    }
+    const uint32_t assignmentOffset = 0x2c;
+    const uint32_t readSlot = consumerPrologue.slots[resultRegister];
+    const uint32_t writeSlot = immediatePrologue.slots[writeRegister];
+    const uint64_t readStart =
+        (uint64_t)readSlot + immediatePrologue.frameSize;
+    const uint64_t assignmentStart =
+        (uint64_t)outputOffset + assignmentOffset;
+    if (readStart < assignmentStart || writeSlot < assignmentStart) {
+        return KRWFail(reason, reasonSize,
+                       "ANE carrier plane calculation underflow");
+    }
+    const uint64_t readBytes = readStart - assignmentStart;
+    const uint64_t writeBytes = writeSlot - assignmentStart;
+    if ((readBytes & 3u) || (writeBytes & 3u) ||
+        readBytes / 4 > UINT32_MAX - 1 ||
+        writeBytes / 4 > UINT32_MAX - 1) {
+        return KRWFail(reason, reasonSize,
+                       "ANE carrier planes are not 32-bit aligned");
+    }
+    layout->readSinkLowPlane = (uint32_t)(readBytes / 4);
+    layout->readSinkHighPlane = layout->readSinkLowPlane + 1;
+    layout->writeLowPlane = (uint32_t)(writeBytes / 4);
+    layout->writeHighPlane = layout->writeLowPlane + 1;
+    layout->readPostObjectLinkOffset =
+        linkOffset == 0x2748 ? 0 : linkOffset;
+    if (!KRWValidANEGeometry(layout)) {
+        return KRWFail(reason, reasonSize,
+                       "ANE carrier geometry is unsupported");
+    }
+    return 0;
 }
 
 static int KRWFindHostStats(const KRWReader *reader,
@@ -905,6 +1377,108 @@ static int KRWValidateScratchBytes(const KRWReader *reader,
     return 0;
 }
 
+typedef enum {
+    KRWScratchDataPad,
+    KRWScratchTraceTail,
+    KRWScratchPrelinkTail,
+} KRWScratchKind;
+
+// The app needs one 0x3000-byte writable range for one KRW lifetime. Each
+// candidate must fit one expected fileset owner, map to 0x3000 file bytes,
+// and contain only zero bytes in the release kernelcache. A candidate that
+// fails any complete-range rule is skipped.
+static int KRWResolveScratch(const KRWReader *reader,
+                             const KRWCollection *collection,
+                             const KRWSegment *kernelData,
+                             const KRWSegment *linkinfo,
+                             uint64_t addressPrefix,
+                             KRWKernelLayout *layout,
+                             char *reason,
+                             size_t reasonSize)
+{
+    KRWSection bss = {0};
+    char ignored[160] = {0};
+    const bool haveBSS = KRWFindSection(
+        reader, kernelData, "__bss", &bss, ignored, sizeof(ignored)) == 0;
+    uint64_t dataEnd = 0;
+    uint64_t bssEnd = 0;
+    const bool haveDataPad = haveBSS &&
+        KRWAdd64(kernelData->vmaddr, kernelData->vmsize, &dataEnd) &&
+        KRWAdd64(bss.address, bss.size, &bssEnd) &&
+        kernelData->vmsize >= layout->scratchSize;
+
+    uint64_t candidates[3] = {0};
+    bool available[3] = {false};
+    if (haveDataPad) {
+        candidates[KRWScratchDataPad] =
+            (dataEnd - layout->scratchSize) & ~UINT64_C(0xfff);
+        available[KRWScratchDataPad] =
+            candidates[KRWScratchDataPad] >= bssEnd &&
+            candidates[KRWScratchDataPad] <= dataEnd &&
+            layout->scratchSize <=
+                dataEnd - candidates[KRWScratchDataPad];
+    }
+    if (layout->traceRingCounter >= layout->scratchSize) {
+        candidates[KRWScratchTraceTail] =
+            layout->traceRingCounter - layout->scratchSize;
+        available[KRWScratchTraceTail] =
+            candidates[KRWScratchTraceTail] >= layout->traceRingBase;
+    }
+    if (linkinfo->vmaddr >= layout->scratchSize) {
+        candidates[KRWScratchPrelinkTail] =
+            linkinfo->vmaddr - layout->scratchSize;
+        available[KRWScratchPrelinkTail] = true;
+    }
+
+    // Prefer the range used by each kernel layout, but accept another range
+    // only after the same ownership and zero-byte proof. This lets a new
+    // fileset move or remove padding without adding a device row.
+    KRWScratchKind order[3];
+    if (addressPrefix == 0xfffffeu) {
+        order[0] = KRWScratchPrelinkTail;
+        order[1] = KRWScratchTraceTail;
+        order[2] = KRWScratchDataPad;
+    } else if (collection->aneGeneration == KRWANEGenerationH16) {
+        order[0] = KRWScratchTraceTail;
+        order[1] = KRWScratchDataPad;
+        order[2] = KRWScratchPrelinkTail;
+    } else {
+        order[0] = KRWScratchDataPad;
+        order[1] = KRWScratchTraceTail;
+        order[2] = KRWScratchPrelinkTail;
+    }
+
+    for (size_t index = 0; index < 3; ++index) {
+        const KRWScratchKind kind = order[index];
+        if (!available[kind]) continue;
+        const char *image = NULL;
+        const char *segment = NULL;
+        size_t owners = 0;
+        if (kind == KRWScratchDataPad) {
+            image = "com.apple.kernel";
+            segment = "__DATA";
+            owners = 1;
+        } else if (kind == KRWScratchTraceTail) {
+            image = "com.apple.iokit.IOMobileGraphicsFamily";
+            segment = "__DATA";
+            owners = 1;
+        }
+        char candidateReason[160] = {0};
+        if (KRWCountScratchOwners(reader, candidates[kind],
+                layout->scratchSize, image, segment, owners,
+                candidateReason, sizeof(candidateReason)) == 0 &&
+            KRWValidateScratchBytes(reader, &collection->root,
+                candidates[kind], layout->scratchSize,
+                candidateReason, sizeof(candidateReason)) == 0) {
+            layout->scratchBase = candidates[kind];
+            return 0;
+        }
+    }
+    return KRWFail(reason, reasonSize,
+                   "no structurally unused 0x%llx-byte scratch range",
+                   layout->scratchSize);
+}
+
 static bool KRWCanonicalStaticRange(uint64_t base, uint64_t size,
                                     uint64_t address, uint64_t length)
 {
@@ -927,7 +1501,8 @@ int krw_kernel_layout_validate(const KRWKernelLayout *layout,
         layout->bulkReadAckControlBase !=
             layout->hostVMInfo64ControlBase + 0x28 ||
         layout->bulkReadControlBase !=
-            layout->hostVMInfo64ControlBase + 0xf0) {
+            layout->hostVMInfo64ControlBase + 0xf0 ||
+        !KRWValidANEGeometry(layout)) {
         return KRWFail(reason, reasonSize,
                        "kernel layout relationships are invalid");
     }
@@ -1016,10 +1591,12 @@ int krw_kernel_layout_resolve(const void *bytes,
         KRWFindSegment(&collection.kernel, "__LINKINFO");
     const KRWSegment *graphicsData =
         KRWFindSegment(&collection.graphics, "__DATA");
+    const KRWSegment *aneExec =
+        KRWFindSegment(&collection.ane, "__TEXT_EXEC");
     if (!kernelText || !kernelExec || !kernelData ||
-        !linkinfo || !graphicsData) {
+        !linkinfo || !graphicsData || !aneExec) {
         return KRWFail(reason, reasonSize,
-                       "required kernel or graphics segment is missing");
+                       "required kernel, graphics, or ANE segment is missing");
     }
     KRWSection common = {0};
     if (KRWFindSection(&reader, graphicsData, "__common", &common,
@@ -1045,51 +1622,17 @@ int krw_kernel_layout_resolve(const void *bytes,
     layout->aneGeneration = collection.aneGeneration;
 
     const uint64_t addressPrefix = kernelText->vmaddr >> 40;
-    if (collection.aneGeneration == KRWANEGenerationH11) {
-        KRWSection bss = {0};
-        if (KRWFindSection(&reader, kernelData, "__bss", &bss,
-                           reason, reasonSize) != 0 ||
-            kernelData->vmsize < layout->scratchSize) return -1;
-        uint64_t dataEnd = 0;
-        if (!KRWAdd64(kernelData->vmaddr, kernelData->vmsize, &dataEnd)) {
-            return KRWFail(reason, reasonSize,
-                           "kernel __DATA range overflow");
-        }
-        layout->scratchBase =
-            (dataEnd - layout->scratchSize) & ~UINT64_C(0xfff);
-        uint64_t bssEnd = 0;
-        if (!KRWAdd64(bss.address, bss.size, &bssEnd) ||
-            layout->scratchBase < bssEnd ||
-            layout->scratchBase + layout->scratchSize > dataEnd ||
-            KRWCountScratchOwners(&reader, layout->scratchBase,
-                layout->scratchSize, "com.apple.kernel", "__DATA", 1,
-                reason, reasonSize) != 0) return -1;
-    } else if (collection.aneGeneration == KRWANEGenerationH16 &&
-               addressPrefix == 0xfffffeu) {
-        if (linkinfo->vmaddr < layout->scratchSize) {
-            return KRWFail(reason, reasonSize,
-                           "prelink scratch underflow");
-        }
-        layout->scratchBase = linkinfo->vmaddr - layout->scratchSize;
-        if (KRWCountScratchOwners(&reader, layout->scratchBase,
-                layout->scratchSize, NULL, NULL, 0,
-                reason, reasonSize) != 0) return -1;
-    } else if (collection.aneGeneration == KRWANEGenerationH16 &&
-               addressPrefix == 0xffffffu) {
-        layout->scratchBase =
-            layout->traceRingCounter - layout->scratchSize;
-        if (layout->scratchBase < layout->traceRingBase ||
-            KRWCountScratchOwners(&reader, layout->scratchBase,
-                layout->scratchSize,
-                "com.apple.iokit.IOMobileGraphicsFamily", "__DATA", 1,
-                reason, reasonSize) != 0) return -1;
-    } else {
+    if ((collection.aneGeneration != KRWANEGenerationH11 &&
+         collection.aneGeneration != KRWANEGenerationH16) ||
+        (addressPrefix != 0xffffffu && addressPrefix != 0xfffffeu)) {
         return KRWFail(reason, reasonSize,
                        "ANE generation and kernel address band are unsupported");
     }
-    if (KRWValidateScratchBytes(&reader, &collection.root,
-            layout->scratchBase, layout->scratchSize,
-            reason, reasonSize) != 0) return -1;
+    if (KRWResolveScratch(&reader, &collection, kernelData, linkinfo,
+                          addressPrefix, layout,
+                          reason, reasonSize) != 0) return -1;
+    if (KRWFindANEGeometry(&reader, aneExec, layout,
+                           reason, reasonSize) != 0) return -1;
 
     KRWHostStats host = {0};
     if (KRWFindHostStats(&reader, kernelExec, &host,

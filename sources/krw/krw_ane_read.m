@@ -15,9 +15,9 @@ static BOOL UsesComposedExactWrite(const KRWTarget *target) {
     return target && target->transientZeroWrite;
 }
 
-static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
+static BOOL UsesNativeReadCarrier(const KRWTarget *target) {
     return target &&
-        target->readCarrierKind == KRWReadCarrierNativeH12;
+        target->readCarrierKind == KRWReadCarrierNative;
 }
 
 static NSData *HostVMInfo64Copy(NSUInteger calls,
@@ -40,7 +40,7 @@ static NSData *HostVMInfo64Copy(NSUInteger calls,
     return [NSData dataWithBytes:&stats length:sizeof(stats)];
 }
 
-static BOOL H12NativeReadCarrierMatchesTarget(
+static BOOL NativeReadCarrierMatchesTarget(
     NSData *source,
     const KRWTarget *target,
     const KRWHWXNativeReadLayout *layout) {
@@ -70,13 +70,13 @@ static BOOL H12NativeReadCarrierMatchesTarget(
     return YES;
 }
 
-static BOOL PatchH12NativeReadCarrier(NSData *source,
+static BOOL PatchNativeReadCarrier(NSData *source,
                                       NSMutableData *model,
                                       const KRWTarget *target,
                                       const KRWHWXNativeReadLayout *layout,
                                       uint64_t relay,
                                       uint64_t context) {
-    if (!H12NativeReadCarrierMatchesTarget(source, target, layout)) {
+    if (!NativeReadCarrierMatchesTarget(source, target, layout)) {
         return NO;
     }
     uint32_t assignments[KRWHWXNativeReadMapCount] = {
@@ -248,7 +248,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     uint64_t f = self.scratchAddress;
     uint64_t childA = f + KRWScratchChildAOffset;
     uint64_t childB = f + KRWScratchChildBOffset;
-    const BOOL h12NativeReadCarrier = UsesH12NativeReadCarrier(&_target);
+    const BOOL nativeReadCarrier = UsesNativeReadCarrier(&_target);
     uint64_t aux = f + KRWScratchAuxOffset;
     uint64_t counter = _target.traceRingCounter + self.slide;
     uint64_t envelope = address - 0x40;
@@ -264,7 +264,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
                                 &staticScratchEnd) &&
         _target.scratchBase < _target.traceRingCounter &&
         staticScratchEnd > _target.traceRingBase;
-    if (h12NativeReadCarrier) {
+    if (nativeReadCarrier) {
         uint64_t relay = 0;
         uint64_t relayEnd = 0;
         if (__builtin_add_overflow(_target.hostVMInfo64DataBase,
@@ -330,14 +330,14 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     // build's linker tail is zero-filled by the Mach-O loader and has no
     // runtime owner, so preserve those zeros instead of "arming" them with a
     // carrier that would turn a post-copy null check into a bad pointer.
-    const NSUInteger zeroFieldCount = h12NativeReadCarrier ? 0 :
+    const NSUInteger zeroFieldCount = nativeReadCarrier ? 0 :
         sizeof(zeroFields) / sizeof(zeroFields[0]);
     for (NSUInteger i = 0; i < zeroFieldCount; ++i) {
         if (![self zero64AtAddress:zeroFields[i] error:error]) return NO;
     }
     if (![self composedWrite64AtAddress:f + 0x28 value:childA error:error]) return NO;
     if (![self composedWrite64AtAddress:f + 0x30 value:childB error:error]) return NO;
-    if (!h12NativeReadCarrier) {
+    if (!nativeReadCarrier) {
         if (![self composedWrite64AtAddress:aux + 0x48
                                        value:0x100 error:error]) return NO;
     }
@@ -363,13 +363,13 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
                      error:(NSError **)error {
     if (!self.ready && ![self initializeWithError:error]) return NO;
     if (![self prepareReadContextForTarget:address error:error]) return NO;
-    const BOOL h12NativeReadCarrier =
-        UsesH12NativeReadCarrier(&_target);
-    if ((h12NativeReadCarrier &&
+    const BOOL nativeReadCarrier =
+        UsesNativeReadCarrier(&_target);
+    if ((nativeReadCarrier &&
          (!_nativeReadLayoutReady ||
-          !H12NativeReadCarrierMatchesTarget(
+          !NativeReadCarrierMatchesTarget(
               _readTemplate, &_target, &_nativeReadLayout))) ||
-        (!h12NativeReadCarrier &&
+        (!nativeReadCarrier &&
          (!_genericReadLayoutReady ||
           !GenericReadCarrierMatchesTarget(
               _readTemplate, &_target, &_genericReadLayout)))) {
@@ -392,29 +392,26 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         return [self fail:@"HOST_VM_INFO64 relay address invariant failed"
                          code:33 error:error];
     }
-    // Keep every store through the profiled result register inside the owned
-    // HOST_VM_INFO64 snapshot. 24B156 uses the enclosing frame's saved x27
-    // (planes 235/236), while
-    // 24A94425 writes its result object through saved x26 (planes 237/238).
-    // Both callers place the returned halves at +0x48/+0x90. Capture all six
-    // potentially touched 8-byte words below.
+    // Keep every store through the derived result register inside the owned
+    // HOST_VM_INFO64 snapshot. The ANE resolver finds either saved x27 at
+    // planes 235/236 or saved x26 at planes 237/238. Both paths place the
+    // returned halves at +0x48 and +0x90.
     uint64_t forgedReadSink = relay;
     uint32_t readSinkLowPlane = _target.readSinkLowPlane;
     uint32_t readSinkHighPlane = _target.readSinkHighPlane;
     if (readSinkHighPlane != readSinkLowPlane + 1 ||
-        (h12NativeReadCarrier ? readSinkLowPlane != 235 :
-         (readSinkLowPlane != 235 && readSinkLowPlane != 237))) {
+        (readSinkLowPlane != 235 && readSinkLowPlane != 237)) {
         return [self fail:@"target read sink planes are unsupported"
                          code:34 error:error];
     }
 
     NSMutableData *model = [_readTemplate mutableCopy];
     BOOL patched = NO;
-    if (h12NativeReadCarrier) {
+    if (nativeReadCarrier) {
         // The exact-build carrier must keep four m00 records adjacent. The
         // target match above also rejects the unsafe immediate-frame
         // 87/88/103/104 layout.
-        patched = PatchH12NativeReadCarrier(
+        patched = PatchNativeReadCarrier(
             _readTemplate, model, &_target, &_nativeReadLayout,
             forgedReadSink, self.scratchAddress);
     } else {
@@ -464,7 +461,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
             @"HOST_VM_INFO64 frozen baseline failed kr=0x%x count=%u",
             hostReturn, hostCount] code:37 error:error];
     }
-    if (h12NativeReadCarrier) {
+    if (nativeReadCarrier) {
         // The H11 consumer reads its admission count from aux + 0x48. Point
         // aux at the owned relay's naturally zero +0x70 word, which is part
         // of the stable HOST_VM_INFO64 snapshot, rather than relying on an
@@ -491,7 +488,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
             KRWRead32(relayAfter, 0x48) : 0;
 
     // Bounded disassembly shows six potentially touched 8-byte words relative
-    // to the profiled result sink: +0, +0x48, +0x90, +0xa0, +0xa8 and +0xc0.
+    // to the derived result sink: +0, +0x48, +0x90, +0xa0, +0xa8 and +0xc0.
     // Snapshot and restore all six even when an invocation preserves one.
     // Restore result-bearing words last. On H18 a later ANE cleanup load can
     // republish the combined high/count word at +0x90 while the metadata
@@ -509,8 +506,8 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     NSError *resetLastError = nil;
     const BOOL needsAsyncReadSettle =
         readSinkLowPlane == 237 || UsesComposedExactWrite(&_target);
-    // H18 completes the read program asynchronously after loadModelData
-    // returns. H12 also showed late +0xa0/+0xa8/+0xc0 stores after its
+    // Redirect carriers can complete the read after loadModelData returns.
+    // The H12 native carrier also showed late metadata stores after its
     // first composed restore batch. Waiting before any restore prevents
     // that cleanup from republishing owned relay bytes.
     if (needsAsyncReadSettle) {
@@ -521,7 +518,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         NSUInteger offset = restoreOffsets[i];
         NSError *oneError = nil;
         // Targets without a safe direct-exact graph restore the owned
-        // relay through the bounded composed carrier. H18 alone needs
+        // relay through the bounded composed carrier. Redirect carriers need
         // the batch visibility settle below.
         BOOL composedExact = UsesComposedExactWrite(&_target);
         BOOL oneRestored =
@@ -583,7 +580,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     resetCurrent = [self zero64AtAddress:control + 8
                                     error:&resetCurrentError];
     resetLast = [self zero64AtAddress:control error:&resetLastError];
-    if (h12NativeReadCarrier && resetCurrent && resetLast) {
+    if (nativeReadCarrier && resetCurrent && resetLast) {
         // H12's successful native zero program can finish publishing
         // parser bookkeeping after loadModelData returns. Do not sample
         // the rearmed cache in that completion window.
@@ -592,7 +589,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     NSData *relayRearmed = resetCurrent && resetLast ?
         HostVMInfo64Copy(1, &hostReturn, &hostCount) : nil;
     controlsRearmed = relayRearmed != nil;
-    if (h12NativeReadCarrier && relayRearmed) {
+    if (nativeReadCarrier && relayRearmed) {
         // The composed restore loads themselves publish fresh H11
         // bookkeeping into +0xa0/+0xa8/+0xc0.  Those words therefore
         // cannot equal the frozen pre-read snapshot.  Resetting the

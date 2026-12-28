@@ -3,10 +3,10 @@
 #import <string.h>
 #import <unistd.h>
 
-// The zero carrier clears one aligned 8-byte kernel word. H18 then restores
-// its saved parser register through a small scratch procedure before the model
-// exits. Every offset below is a byte offset in the verified HWX template or
-// the target-owned 0x3000-byte kernel scratch range.
+// The zero carrier clears one aligned 8-byte kernel word. A two-map carrier
+// then restores its saved parser register through a small scratch procedure
+// before the model exits. Every offset below is a byte offset in the verified
+// HWX template or the target-owned 0x3000-byte kernel scratch range.
 static const uint64_t kZeroRedirectProcedureOffset = 0x2500ULL;
 static const uint64_t kZeroRedirectVectorOffset = 0x2620ULL;
 static const uint64_t kZeroRedirectDescriptorOffset = 0x2640ULL;
@@ -36,9 +36,8 @@ static BOOL UsesComposedExactWrite(const KRWTarget *target) {
     return target && target->transientZeroWrite;
 }
 
-static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
-    return target &&
-        target->readCarrierKind == KRWReadCarrierNativeH12;
+static BOOL UsesH12Carrier(const KRWTarget *target) {
+    return target && target->hwxCPUSubtype == 3;
 }
 
 @interface KRWContext (ANEWritePrivate)
@@ -120,7 +119,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
         procedure + 0x110 > vector || vector + 8 > descriptor ||
         descriptor + 0x78 > scratchEnd ||
         descriptor + 0x78 > self.scratchAddress + 0x2710ULL) {
-        return [self fail:@"zero redirect exceeds pinned H18 scratch"
+        return [self fail:@"zero redirect exceeds its scratch contract"
                          code:23 error:error];
     }
 
@@ -198,7 +197,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
             if (KRWRead32(_zeroTemplate, descriptor + 0x24) != 4 ||
                 KRWRead32(_zeroTemplate, descriptor + 0x2c) != 2 ||
                 KRWRead32(_zeroTemplate, descriptor + 0x34) != 0x00010004) {
-                return [self fail:@"zero64 H18 native descriptor mismatch"
+                return [self fail:@"zero64 redirect descriptor mismatch"
                                   code:23 error:error];
             }
             const NSUInteger low =
@@ -213,7 +212,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
                 KRWRead32(_zeroTemplate, high + 0x9c) != 0 ||
                 KRWRead32(_zeroTemplate, low + 0xb8) != 0 ||
                 KRWRead32(_zeroTemplate, high + 0xb8) != 0) {
-                return [self fail:@"zero64 H18 redirect map mismatch"
+                return [self fail:@"zero64 redirect map mismatch"
                                   code:23 error:error];
             }
         }
@@ -260,7 +259,18 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
         _target.zeroMapCount == 1 && !result.exceptionRaised &&
         result.loaded && result.programHandle != 0 &&
         result.numInputs == 8 && result.numOutputs == 1 && !result.loadError;
-    if (!h12Completed &&
+    const BOOL s6Completed = _target.hwxCPUSubtype == 6 &&
+        _target.zeroMapCount == 1 && !result.exceptionRaised &&
+        result.loaded && result.programHandle != 0 &&
+        result.numInputs == 10 && result.numOutputs == 1 && !result.loadError;
+    const BOOL h13Completed = _target.hwxCPUSubtype == 4 &&
+        _target.zeroMapCount == 2 && !result.exceptionRaised &&
+        result.loaded && result.programHandle != 0 && !result.loadError;
+    const BOOL confirmedCompleted = _target.acceptsCompletedLoad &&
+        !result.exceptionRaised && result.loaded &&
+        result.programHandle != 0 && !result.loadError;
+    if (!h12Completed && !s6Completed && !h13Completed &&
+        !confirmedCompleted &&
         ![self expectedFailResult:result op:@"zero64" error:error]) return NO;
     if (loadResult) *loadResult = result;
     return YES;
@@ -280,7 +290,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
     if (loadResult) *loadResult = nil;
     if (![self validateMaxWriteAddress:address error:error]) return NO;
     if (_target.writeLowPlane == 0 || _target.writeHighPlane == 0) {
-        return [self fail:@"write carrier is not pinned for this build"
+        return [self fail:@"write carrier is not resolved for this kernel"
                          code:26 error:error];
     }
     if (_writeTemplate.length != _target.writeTemplateSize ||
@@ -317,10 +327,14 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
         operation:KRWModelOperationMaximum
         error:error];
     if (!result) return [self fail:@"write64_max transport failure" code:27 error:error];
-    BOOL h18Completed = _target.zeroMapCount == 2 &&
+    BOOL redirectCompleted = _target.zeroMapCount == 2 &&
         !result.exceptionRaised && result.loaded && result.programHandle != 0 &&
         result.numInputs == 7 && result.numOutputs == 1;
-    if (!h18Completed &&
+    const BOOL s6Completed = _target.hwxCPUSubtype == 6 &&
+        _target.writeLowPlane == 93 && !result.exceptionRaised &&
+        result.loaded && result.programHandle != 0 &&
+        result.numInputs == 7 && result.numOutputs == 1;
+    if (!redirectCompleted && !s6Completed &&
         ![self expectedFailResult:result op:@"write64_max" error:error]) return NO;
     if (loadResult) *loadResult = result;
     return YES;
@@ -425,7 +439,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
     const uint64_t logRecordCapacity = 1;
     const uint64_t logBufferEnd =
         logBuffer + logRecordCapacity * kExactLogRecordSize;
-    const BOOL h12NaturalZero = UsesH12NativeReadCarrier(&_target);
+    const BOOL h12NaturalZero = UsesH12Carrier(&_target);
 
     typedef struct {
         uint64_t address;
@@ -496,8 +510,8 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
     EXACT_SCRATCH_WRITE(descriptor + 0x60, 0);
     // The second exact-write control initializes descriptor+0x70 to the value.
     EXACT_SCRATCH_WRITE(metadataVector, metadata);
-    // Preserve the original exact-output metadata type.  H18's type-10 bind
-    // sentinel lives in an independent descriptor/metadata pair below.
+    // Preserve the original exact-output metadata type. The two-map carrier's
+    // type-10 bind sentinel lives in an independent descriptor/metadata pair.
     EXACT_SCRATCH_WRITE(metadata + 0x08, 0);
     EXACT_SCRATCH_WRITE(metadata + 0x48, 0);
     EXACT_SCRATCH_WRITE(metadata + 0x50, 0);
@@ -537,7 +551,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
     EXACT_SCRATCH_WRITE(bindDescriptor + 0x60, 0);
     // The exact-write controls mirror the value at +0x70 before launch.
     EXACT_SCRATCH_WRITE(bindDescriptor + 0x70, 0);
-    // Type 10 takes H18's bounded skip route. Type 9 enters a distinct helper
+    // Type 10 takes the bounded skip route. Type 9 enters a distinct helper
     // and must remain exclusive to the exact-output descriptor.
     EXACT_SCRATCH_WRITE(bindMetadata + 0x08, 10);
     EXACT_SCRATCH_WRITE(bindMetadata + 0x48, 0);
@@ -627,7 +641,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
         return [self fail:@"write64_exact target window overflow"
                          code:29 error:error];
     }
-    const BOOL h12DirectZero = UsesH12NativeReadCarrier(&_target) && value == 0;
+    const BOOL h12DirectZero = UsesH12Carrier(&_target) && value == 0;
     if (UsesComposedExactWrite(&_target) && !h12DirectZero) {
         // Clear the target first so the unsigned-max carrier produces the
         // requested value exactly. UINT64_MAX needs no destructive clear.
@@ -636,9 +650,9 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
             [self composedWrite64AtAddress:address value:value error:error] :
             [self write64MaxAtAddress:address value:value error:error];
         if (!issued) return NO;
-        // H18 loadModelData can return before the final mapped store is
-        // visible. Its hardware-bounded completion window does not apply to
-        // the synchronous H12 post-store reject.
+        // A two-map load can return before the final mapped store is visible.
+        // Its bounded completion window does not apply to the synchronous
+        // H12 post-store reject.
         if (_target.zeroMapCount == 2) {
             usleep(1200 * 1000);
         }
@@ -728,7 +742,7 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
             return NO;
         }
     }
-    // H18 reports a completed composed load before its final stores are
+    // A two-map carrier can report completion before its final stores are
     // necessarily visible.  On a repeated exact invocation, procedure+0x40's
     // vector current still contained the prior post-append cursor when the
     // carrier started, so d395a8 treated it as full and attempted to free the
@@ -745,12 +759,12 @@ static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
                          code:29 error:error];
     }
     NSMutableData *model = [_exactWriteTemplate mutableCopy];
-    // H16 reloads the caller's procedure pointer from main-sp+0xe0, while
-    // H18 reloads it from main-sp+0xd8.  Each output plane advances four
-    // bytes, so the persistent caller-stack overwrite moves back two planes
-    // on H18.  The callee-saved x22/x19 lanes remain 97/98 and 103/104.
-    const BOOL h18ExactLayout = _target.zeroMapCount == 2;
-    const uint32_t callerProcedureLowPlane = h18ExactLayout ? 163 : 165;
+    // The one-map graph reloads the caller procedure from main-sp+0xe0. The
+    // common two-map graph uses main-sp+0xd8. Each output plane advances four
+    // bytes, so the latter overwrite moves back two planes. The target plan
+    // records the low plane because the legacy subtype-5 graph is different.
+    const uint32_t callerProcedureLowPlane =
+        _target.exactCallerProcedureLowPlane;
     const uint32_t callerProcedureHighPlane =
         callerProcedureLowPlane + 1;
     const NSUInteger *maps = _exactWriteLayout.mapFileOffsets;

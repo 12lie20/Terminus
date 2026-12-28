@@ -5,28 +5,25 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(uint8_t, KRWReadCarrierKind) {
     KRWReadCarrierGeneric,
-    KRWReadCarrierNativeH12,
-};
-
-typedef NS_ENUM(uint8_t, KRWANEFamily) {
-    KRWANEFamilyUnknown,
-    KRWANEFamilyH12,
-    KRWANEFamilyH14,
-    KRWANEFamilyH18,
+    KRWReadCarrierNative,
 };
 
 // One runtime target descriptor. All addresses are unslid kernel virtual byte
 // addresses copied from KRWKernelLayout. All sizes and scratch offsets are
 // bytes. Plane values are ANE tensor-plane indices, and map counts count model
 // records. Bulk flavors select host_statistics64 data, and bulk counts count
-// 32-bit words. The remaining controls describe one ANE carrier family. Family
-// selection uses only the ANE interface generation and kernel virtual-address
-// band found in the image. No machine or build row contributes a value.
-// Template names and hashes identify sealed resources verified before use.
+// 32-bit words. The live ANE CPU subtype and the carrier geometry derived from
+// the kernelcache select the sealed model resources. No machine or build row
+// contributes a value.
 typedef struct {
-    KRWANEFamily family;
+    // A composed exact write clears one 8-byte target before the max store.
+    // The caller must keep that target quiescent between both model loads.
     BOOL transientZeroWrite;
+    // The stable socket path currently accepts only 39-bit kernel pointers.
     BOOL socketCompatible;
+    // Some confirmed carriers return a live program after their mapped store.
+    BOOL acceptsCompletedLoad;
+    // Native and generic read models have different PlanarMap graph shapes.
     KRWReadCarrierKind readCarrierKind;
 
     uint64_t staticKernelBase;
@@ -58,6 +55,10 @@ typedef struct {
     uint32_t writeLowPlane;
     uint32_t writeHighPlane;
     uint32_t zeroMapCount;
+    // Low output plane that overwrites the exact caller's saved procedure.
+    uint32_t exactCallerProcedureLowPlane;
+    // Non-null selects the compiler-clone transport for this ANE architecture.
+    const char * _Nullable cloneArchitecture;
 
     const char *readTemplate;
     size_t readTemplateSize;
@@ -73,14 +74,21 @@ typedef struct {
     const char *zeroTemplateSHA256;
 } KRWTarget;
 
-// Convert a structurally verified kernel layout into the ANE carrier family
-// used by the bundled models. The function rejects unknown interface and
-// address-band combinations instead of consulting a device list.
+// Read the ANE CPU subtype that the running driver publishes for this phone.
+// The value selects a bundled model compiled for the live ANE architecture.
+FOUNDATION_EXPORT BOOL KRWReadANECPUSubtype(
+    uint32_t *subtype,
+    NSString * _Nullable * _Nullable errorMessage);
+
+// Convert a structurally verified kernel layout and live ANE CPU subtype into
+// one carrier plan. The function rejects combinations that have no submitted
+// hardware evidence. It does not consult a machine or build table.
 FOUNDATION_EXPORT BOOL KRWTargetConfigure(
     const KRWKernelLayout *layout,
+    uint32_t hwxCPUSubtype,
     KRWTarget *target,
     NSString * _Nullable * _Nullable errorMessage);
 
-FOUNDATION_EXPORT NSString *KRWTargetFamilyName(const KRWTarget *target);
+FOUNDATION_EXPORT NSString *KRWTargetPlanName(const KRWTarget *target);
 
 NS_ASSUME_NONNULL_END

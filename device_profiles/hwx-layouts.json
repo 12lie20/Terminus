@@ -17,6 +17,78 @@
       "sha256": "d877368e572f5f2fb95f4a4597ad199b2cae84e4f7d574418e3272fc045bd20b",
       "size": 65536
     },
+    "read_h13_template.hwx": {
+      "cpu_subtype": 4,
+      "layout": {
+        "common_input_index": 16,
+        "kind": "native_read",
+        "map_file_offsets_by_plane": {
+          "237": "0x52bc",
+          "238": "0x54dc",
+          "251": "0x53cc",
+          "252": "0x55ec"
+        },
+        "vector_capacity_records": 32
+      },
+      "sha256": "729e2cea6e95b2676c1d5c30de811eebe6846a95b49421a5ca2e503ca7009802",
+      "size": 65536
+    },
+    "read_s6_template.hwx": {
+      "cpu_subtype": 6,
+      "layout": {
+        "common_input_index": 17,
+        "common_map_file_offsets": [
+          "0x5608",
+          "0x573c"
+        ],
+        "common_symbol": 80,
+        "kind": "generic_read",
+        "promoted_group_relocation_file_offsets": [
+          "0x1e78",
+          "0x1ec0"
+        ],
+        "promoted_map_file_offsets": [
+          "0x4798",
+          "0x48cc"
+        ],
+        "promoted_prefix_relocation_file_offsets": [
+          "0x1e70",
+          "0x1eb8"
+        ],
+        "source_run_length": 7,
+        "vector_capacity_records": 32
+      },
+      "sha256": "51f58675461f9581c129241d1a24dd031802d291e31c96b8470df7eb5407ba9a",
+      "size": 65536
+    },
+    "read_s9_template.hwx": {
+      "cpu_subtype": 9,
+      "layout": {
+        "common_input_index": 17,
+        "common_map_file_offsets": [
+          "0x5608",
+          "0x573c"
+        ],
+        "common_symbol": 80,
+        "kind": "generic_read",
+        "promoted_group_relocation_file_offsets": [
+          "0x1e80",
+          "0x1ec8"
+        ],
+        "promoted_map_file_offsets": [
+          "0x4798",
+          "0x48cc"
+        ],
+        "promoted_prefix_relocation_file_offsets": [
+          "0x1e78",
+          "0x1ec0"
+        ],
+        "source_run_length": 7,
+        "vector_capacity_records": 32
+      },
+      "sha256": "87ded250e2962d0ca0831c8c9eb0a189481e6522b9f509feba7fcc4625a0ad91",
+      "size": 65536
+    },
     "read_template.hwx": {
       "cpu_subtype": 7,
       "layout": {
@@ -155,6 +227,21 @@
       },
       "sha256": "c12e9328a4a7a0c16a402ad9a9706ba77c3a480853ebaab8f4db116c8747b83d",
       "size": 81920
+    },
+    "zero_s6_template.hwx": {
+      "cpu_subtype": 6,
+      "layout": {
+        "high_map_file_offsets": [
+          "0x43fc"
+        ],
+        "kind": "zero_write",
+        "low_map_file_offsets": [
+          "0x42c8"
+        ],
+        "pair_count": 1
+      },
+      "sha256": "033b23a9b4f4d9cca3fd2621b0ffca87e0aa706f16e91f66a9d2d991206ff931",
+      "size": 65536
     },
     "zero_template.hwx": {
       "cpu_subtype": 7,

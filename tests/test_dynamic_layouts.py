@@ -36,7 +36,11 @@ class RuntimeKernelLayout(ctypes.Structure):
         ("bulkReadAckControlBase", ctypes.c_uint64),
         ("bulkReadAckDataBase", ctypes.c_uint64),
         ("aneGeneration", ctypes.c_uint32),
-        ("reserved", ctypes.c_uint32),
+        ("readPostObjectLinkOffset", ctypes.c_uint32),
+        ("readSinkLowPlane", ctypes.c_uint32),
+        ("readSinkHighPlane", ctypes.c_uint32),
+        ("writeLowPlane", ctypes.c_uint32),
+        ("writeHighPlane", ctypes.c_uint32),
     ]
 
 
