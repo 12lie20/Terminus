@@ -23,50 +23,52 @@ NSRecursiveLock *KRWAPILock(void) {
     return lock;
 }
 
-static BOOL IsCanonicalKernelAddress(uint64_t address) {
-    // Accept real kernel logical addresses carrying an MTE tag in bits 59:56.
-    // The unmodified tagged address is passed to the selected primitive.
-    uint64_t normalized = address | 0x0f00000000000000ULL;
-    return (normalized & 0xffff800000000000ULL) ==
-        0xffff800000000000ULL;
-}
-
 NSString *KRWAPIHex64(uint64_t value) {
-    return [NSString stringWithFormat:@"0x%016llx", value];
+    return KRWHex64(value);
 }
 
 static void KRWAPILog(NSString *message) {
     if (gLogger) gLogger(message ?: @"");
 }
 
-// Initialization can fail after ANE work starts or after the socket carrier
-// owns kernel state. Drain pending work first, then restore carrier state. A
-// context is released only when both steps succeed. If either step fails, the
-// context remains available so krw_deinit or the next krw_init can retry.
+// Initialization can fail after a temporary read session redirects a cache,
+// after ANE work starts, or after the socket carrier owns kernel state. Restore
+// cache pointers, drain ANE work, then release the selected carrier in that
+// order. A failed step retains the context for krw_deinit or the next krw_init.
 static BOOL KRWAPICleanupContext(NSString **details) {
     if (!gContext) return YES;
 
-    NSMutableArray<NSString *> *failures = [NSMutableArray array];
+    NSError *bulkError = nil;
+    if (![gContext endBulkSessionIfActiveWithError:&bulkError]) {
+        if (details) {
+            *details = [NSString stringWithFormat:@"bulk: %@",
+                bulkError.localizedDescription ?: @"restore failed"];
+        }
+        return NO;
+    }
+
     NSError *quiesceError = nil;
     if (![gContext quiesceTransportWithTimeout:KRWTransportQuiesceTimeout
                                          error:&quiesceError]) {
-        [failures addObject:[NSString stringWithFormat:@"transport: %@",
-            quiesceError.localizedDescription ?: @"drain failed"]];
+        if (details) {
+            *details = [NSString stringWithFormat:@"transport: %@",
+                quiesceError.localizedDescription ?: @"drain failed"];
+        }
+        return NO;
     }
 
     NSError *teardownError = nil;
     if (![gContext teardownWithError:&teardownError]) {
-        [failures addObject:[NSString stringWithFormat:@"carrier: %@",
-            teardownError.localizedDescription ?: @"restore failed"]];
+        if (details) {
+            *details = [NSString stringWithFormat:@"carrier: %@",
+                teardownError.localizedDescription ?: @"restore failed"];
+        }
+        return NO;
     }
 
     gContext.ready = NO;
-    if (failures.count == 0) {
-        gContext = nil;
-        return YES;
-    }
-    if (details) *details = [failures componentsJoinedByString:@"; "];
-    return NO;
+    gContext = nil;
+    return YES;
 }
 
 static int KRWAPIFailInitialization(KRWStatus status, NSString *message) {
@@ -89,7 +91,7 @@ int KRWAPIValidateBuffer(uint64_t address,
                          const void *buffer,
                          size_t size,
                          NSString *operation) {
-    if (!gContext.universalPrimitiveActive) {
+    if (!gContext.primitiveActive) {
         return KRWAPISetError(KRWStatusNotReady, @"KRW is not initialized");
     }
     if (size == 0) return KRWStatusOK;
@@ -99,9 +101,9 @@ int KRWAPIValidateBuffer(uint64_t address,
     }
 
     uint64_t end = 0;
-    if (!IsCanonicalKernelAddress(address) ||
+    if (!KRWIsCanonicalKernelAddress(address) ||
         __builtin_add_overflow(address, (uint64_t)size - 1, &end) ||
-        !IsCanonicalKernelAddress(end)) {
+        !KRWIsCanonicalKernelAddress(end)) {
         return KRWAPISetError(KRWStatusOutOfRange,
             [NSString stringWithFormat:
                 @"%@ range %@+0x%zx is not canonical kernel memory",
@@ -115,7 +117,7 @@ int krw_init(krw_log_block_t logger) {
     [lock lock];
     @try {
         if (logger) gLogger = [logger copy];
-        if (gContext.universalPrimitiveActive) {
+        if (gContext.primitiveActive) {
             KRWAPIClearError();
             return KRWStatusOK;
         }
@@ -140,7 +142,7 @@ int krw_init(krw_log_block_t logger) {
                 @"KRW initialization returned not-ready");
         }
 
-        if (![gContext activateUniversalPrimitiveWithError:&error]) {
+        if (![gContext activatePrimitiveWithError:&error]) {
             NSString *message = error.localizedDescription ?:
                 gContext.lastError ?: @"KRW primitive activation failed";
             return KRWAPIFailInitialization(KRWStatusPrimitiveFailed, message);
@@ -160,33 +162,12 @@ int krw_deinit(void) {
     NSRecursiveLock *lock = KRWAPILock();
     [lock lock];
     @try {
-        if (gContext) {
-            NSError *bulkError = nil;
-            if (![gContext endBulkSessionIfActiveWithError:&bulkError]) {
-                return KRWAPISetError(KRWStatusPrimitiveFailed,
-                    [NSString stringWithFormat:
-                        @"bulk cleanup before deinit failed: %@",
-                        bulkError.localizedDescription ?:
-                            @"cache-pointer cleanup failed"]);
-            }
-            NSError *quiesceError = nil;
-            if (![gContext
-                    quiesceTransportWithTimeout:KRWTransportQuiesceTimeout
-                                          error:&quiesceError]) {
-                return KRWAPISetError(KRWStatusPrimitiveFailed,
-                    [NSString stringWithFormat:
-                        @"transport quiesce before deinit failed: %@",
-                        quiesceError.localizedDescription ?:
-                            @"ANE unload drain failed"]);
-            }
-            NSError *error = nil;
-            if (![gContext teardownWithError:&error]) {
-                return KRWAPISetError(KRWStatusPrimitiveFailed,
-                    error.localizedDescription ?: @"KRW teardown failed");
-            }
-            gContext.ready = NO;
+        NSString *cleanupDetails = nil;
+        if (!KRWAPICleanupContext(&cleanupDetails)) {
+            return KRWAPISetError(KRWStatusPrimitiveFailed,
+                [NSString stringWithFormat:@"KRW cleanup incomplete: %@",
+                    cleanupDetails ?: @"unknown failure"]);
         }
-        gContext = nil;
         KRWAPILog(@"KRW stopped");
         gLogger = nil;
         KRWAPIClearError();
@@ -244,7 +225,7 @@ BOOL krw_is_ready(void) {
     NSRecursiveLock *lock = KRWAPILock();
     [lock lock];
     @try {
-        return gContext.universalPrimitiveActive;
+        return gContext.primitiveActive;
     } @finally {
         [lock unlock];
     }
@@ -255,7 +236,7 @@ KRWInfo krw_info(void) {
     [lock lock];
     @try {
         KRWInfo info = {0};
-        if (!gContext.universalPrimitiveActive) return info;
+        if (!gContext.primitiveActive) return info;
         info.kernelSlide = gContext.slide;
         info.kernelBase = gContext.runtimeKernelBase;
         return info;

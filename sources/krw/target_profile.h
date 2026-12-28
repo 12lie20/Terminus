@@ -2,13 +2,26 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(uint8_t, KRWReadCarrierKind) {
+    KRWReadCarrierGeneric,
+    KRWReadCarrierNativeH12,
+};
+
 typedef struct {
     const char *identifier;
     const char *machine;
+    // Optional second hardware identifier that ships the same exact
+    // kernelcache and ANE layout.
+    const char * _Nullable machineAlias;
     const char *build;
     // YES when an exact store clears its 8-byte word before applying unsigned
     // maximum.
     BOOL transientZeroWrite;
+    // Selects the read-model layout. The template name identifies a resource;
+    // it does not control runtime behavior.
+    KRWReadCarrierKind readCarrierKind;
+    // Uses the older compiler envelope required by 24A446 H12 targets.
+    BOOL legacyMPSDialect;
 
     // The disclosure validates its exact kernelcache against the running
     // build, then this profile independently seals the expected static base.
@@ -21,17 +34,26 @@ typedef struct {
     uint64_t hostVMInfo64ControlBase;
     uint64_t hostVMInfo64DataBase;
     size_t hostVMInfo64Size;
+    // A complete nonzero set enables the persistent socket carrier. Each
+    // value is an unslid kernel virtual byte address for this exact build.
+    // The descriptor locates this process by PID. The aperture fields locate
+    // the locked app page. The 32-bit value at socketDebug must be zero before
+    // the carrier changes the receive queue.
+    uint64_t socketPIDHashDescriptor;
+    uint64_t socketApertureCountPointer;
+    uint64_t socketApertureTablePointer;
+    uint64_t socketDebug;
     // Exact-build host_statistics64 cache record used for bounded bulk
     // copyout. Zero disables the cache-pointer backend for that profile.
     uint64_t bulkReadControlBase;
     uint64_t bulkReadDataBase;
-    uint32_t bulkReadFlavor;
+    int32_t bulkReadFlavor;
     uint32_t bulkReadCount;
     // A second frozen cache observes bulkReadControlBase+0x18 as data. This
     // acknowledges each primary-pointer store before it can be dereferenced.
     uint64_t bulkReadAckControlBase;
     uint64_t bulkReadAckDataBase;
-    uint32_t bulkReadAckFlavor;
+    int32_t bulkReadAckFlavor;
     uint32_t bulkReadAckCount;
     // Optional base of the post-parser {auxiliary, read-envelope} pointer
     // pair.  Zero means the target's caller uses the legacy pair below.

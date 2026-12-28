@@ -8,6 +8,10 @@
     "host_vm_info64_data_base": "0xfffffff00ad6d650",
     "host_vm_info64_size": "0x1a0",
     "image_size": "0x3ff8000",
+    "socket_aperture_count_pointer": "0xfffffff007c831b8",
+    "socket_aperture_table_pointer": "0xfffffff007c831c0",
+    "socket_debug": "0xfffffff00ad68038",
+    "socket_pid_hash_descriptor": "0xfffffff00ada7058",
     "static_kernel_base": "0xfffffff00700c000",
     "text_exec_base": "0xfffffff00a1b4000",
     "text_exec_probe_size": "0x100000",
@@ -27,6 +31,8 @@
     "hwx_cpu_subtype": 3,
     "kernel_bss_end": "0xfffffff00adacdb8",
     "kernel_data_segment_end": "0xfffffff00adb0000",
+    "physical_aperture_lookup": "0xfffffff00aa2c6dc",
+    "proc_find": "0xfffffff00a709d20",
     "read_context_planes": [
       251,
       252
@@ -37,6 +43,7 @@
     ],
     "scratch_base": "0xfffffff00adad000",
     "scratch_derivation": "final page-aligned 0x3000 bytes of the kernel __DATA linker padding; __bss ends 0xfffffff00adacdb8 and the writable segment ends 0xfffffff00adb0000; padding 0x3248, scratch starts 0x248 above __bss end (same margin as iPhone12,1)",
+    "sbappendstream": "0xfffffff00a791bcc",
     "trace_counter_offset": "0x1ca28",
     "trace_ring_offset": "0x4a28",
     "write_sink_planes": [
@@ -46,10 +53,15 @@
   },
   "kernel_sha256": "4781742a8fa192271f1a9b76a478b7aa4ceb1e1afc33732db143618110c85be1",
   "machine": "iPhone12,3",
+  "machine_aliases": [
+    "iPhone12,5"
+  ],
   "notes": [
     "Kernelcache extracted from the iPhone12,3/iPhone12,5 27.2.1 24B156 restore IPSW member kernelcache.release.iphone12: IM4P sha256 5f5e7db89f2a73b796f1793c44b692fce8f3f97e875253dc35daf5760f268584, decoded fileset 67,862,528 bytes.",
     "This image is NOT the iPhone12,1 24B156 image (31bfa6e4...): kernel text run is +0x10000 and IOMobileGraphicsFamily __DATA is +0x10380. Every address here was derived with tools/target_profile.py from this fileset.",
-    "Bulk read/ack slots are the only inferred fields: the whole kernel __DATA run is the 12,1 layout shifted by 0x10000 (verified at __bss end, hostVMInfo64, scratch and image size), so the slots are shifted the same way. They were not exercised on hardware: the device validation predates the bulk read path."
+    "iPhone12,3 and iPhone12,5 use the same kernelcache.release.iphone12 member in the combined 24B156 restore IPSW.",
+    "Socket globals were resolved by matching the complete proc_find, physical-aperture lookup and sbappendstream instruction sequences against the verified iPhone12,8 implementation, then checking all cross-references in this kernelcache.",
+    "Bulk read/ack slots are the only inferred fields: the whole kernel __DATA run is the 12,1 layout shifted by 0x10000 (verified at __bss end, hostVMInfo64, scratch and image size), so the slots are shifted the same way. The temporary setup read session exercised these slots successfully on iPhone12,5 hardware."
   ],
   "runtime_validated": true,
   "runtime_validation": {
@@ -59,6 +71,13 @@
     "kread_oracle": "0xfffffff044720400 -> 0xd503201f14000a2d, byte-identical to the offline file at 0xfffffff00a1b4400",
     "proof": "KRW PROOF PASS total_ms=281216; KWRITE 0xfffffff04531b813 size=0xd unaligned=1 cross_qword=1 neighbors=preserved restore=exact",
     "scratch_ready": "EXACT_SCRATCH READY writes=82, scratch 0xfffffff045319000 (= profile base + slide)"
+  },
+  "socket_runtime_validation": {
+    "date": "2026-12-27",
+    "device": "iPhone12,5 / 24B156",
+    "initialization": "Fresh KASLR disclosure and persistent socket carrier reached READY within 24 seconds.",
+    "self_test": "Socket read, write, readback, scratch restoration and queue normalization passed before ANE shutdown.",
+    "teardown": "App background cleanup restored the receive queue, released the carrier and returned success without rebooting the device."
   },
   "schema": 1,
   "status": "runtime-validated",

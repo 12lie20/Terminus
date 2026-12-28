@@ -24,8 +24,11 @@ def main() -> None:
     assert "libkrw_conformance" not in project
     assert "krw_private.h" in project
     assert "krw_private.m in Sources" in project
+    assert "krw_ane_read.m in Sources" in project
+    assert "krw_ane_write.m in Sources" in project
     assert "krw_socket.m in Sources" in project
     assert "krw_bulk.m in Sources" in project
+    assert "krw_util.m in Sources" in project
     assert (KRW / "krw.m").is_file()
 
     runner = read(APP / "demo_run.m")

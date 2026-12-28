@@ -1,5 +1,6 @@
 #import "krw.h"
 #import "hwx_layout.h"
+#import "krw_util.h"
 #import "target_profile.h"
 #import "transport.h"
 
@@ -16,12 +17,33 @@ typedef BOOL (*KRWWritePrimitive)(KRWContext *context, uint64_t address,
                                   const void *input, size_t size,
                                   NSError **error);
 
-// One demo-only accelerated ANE session. Each address is a kernel virtual byte
-// address derived from the selected profile and current slide. The original
-// addresses are the values that teardown must restore. windowCount counts
-// 16-byte copyout windows. The two poll counts count host_statistics64 calls.
-// startTicks is a mach_absolute_time value. The context owns every field from
-// begin through teardown, then clears the complete structure.
+// One complete public kernel-buffer implementation. Selection always replaces
+// both callbacks together, so a caller cannot observe a read from one carrier
+// and a write from another carrier.
+typedef struct {
+    KRWReadPrimitive read;
+    KRWWritePrimitive write;
+} KRWPrimitivePair;
+
+// Offsets are bytes from the profile-owned 0x3000-byte kernel scratch range.
+// Read and exact-write code share these cells, so one definition keeps their
+// bounds checks and object layouts synchronized.
+static const uint64_t KRWScratchChildAOffset = 0x800ULL;
+static const uint64_t KRWScratchChildBOffset = 0xa00ULL;
+static const uint64_t KRWScratchAuxOffset = 0xc00ULL;
+static const uint64_t KRWReadAuxLinkOffset = 0x2748ULL;
+static const uint64_t KRWReadEnvelopeOffset = 0x2750ULL;
+static const uint64_t KRWReversibleScratchOffset = 0x2810ULL;
+static const uint64_t KRWReversibleScratchSpan = 0x40ULL;
+static const uint64_t KRWExactBindSentinelVectorOffset = 0x2880ULL;
+
+// One temporary ANE read session. Socket setup uses it to inspect kernel-owned
+// objects without rebuilding and restoring the complete read carrier for each
+// word. Each address is a kernel virtual byte address. The original addresses
+// are the values teardown must restore. windowCount counts 16-byte copyout
+// windows. The two poll counts count host_statistics64 calls. startTicks is a
+// mach_absolute_time value. The context owns every field from begin through
+// teardown, then clears the complete structure.
 typedef struct {
     BOOL active;
     uint64_t control;
@@ -72,8 +94,7 @@ typedef struct {
     BOOL _genericReadLayoutReady;
     BOOL _zeroMapLayoutReady;
     const KRWTargetProfile *_profile;
-    KRWReadPrimitive _readPrimitive;
-    KRWWritePrimitive _writePrimitive;
+    KRWPrimitivePair _primitives;
     BOOL _exactScratchReady;
     BOOL _exactDescriptorVectorNeedsRepair;
     BOOL _zeroRedirectScratchReady;
@@ -91,6 +112,7 @@ typedef struct {
 
 - (instancetype)initWithLogger:(nullable krw_log_block_t)logger;
 - (BOOL)initializeWithError:(NSError **)error;
+- (void)emit:(NSString *)line;
 
 @end
 
@@ -99,13 +121,12 @@ typedef struct {
 @interface KRWContext (InternalAPI)
 
 @property(nonatomic, readwrite, getter=isReady) BOOL ready;
-@property(nonatomic, readonly, getter=isUniversalPrimitiveActive)
-    BOOL universalPrimitiveActive;
+@property(nonatomic, readonly, getter=isPrimitiveActive) BOOL primitiveActive;
 @property(nonatomic, readonly) uint64_t reversibleScratchBase;
 @property(nonatomic, readonly) size_t reversibleScratchSize;
 
 - (BOOL)fail:(NSString *)message code:(NSInteger)code error:(NSError **)error;
-- (BOOL)activateUniversalPrimitiveWithError:(NSError **)error;
+- (BOOL)activatePrimitiveWithError:(NSError **)error;
 - (BOOL)teardownWithError:(NSError **)error;
 - (BOOL)readAtAddress:(uint64_t)address
                output:(void *)output
@@ -115,6 +136,10 @@ typedef struct {
                  input:(const void *)input
                   size:(size_t)size
                  error:(NSError **)error;
+- (BOOL)aneWriteAtAddress:(uint64_t)address
+                    input:(const void *)input
+                     size:(size_t)size
+                    error:(NSError **)error;
 - (BOOL)beginBulkReadSessionWithError:(NSError **)error;
 - (void)selectANEDirectPrimitives;
 - (BOOL)observedWrite64AtAddress:(uint64_t)address
@@ -145,6 +170,7 @@ typedef struct {
                    zeroLoadResult:(KRWModelLoadResult * _Nullable * _Nullable)zeroLoadResult
                     maxLoadResult:(KRWModelLoadResult * _Nullable * _Nullable)maxLoadResult
                             error:(NSError **)error;
+- (BOOL)prepareExactWriteScratchWithError:(NSError **)error;
 - (BOOL)supportsStableSocketCarrier;
 - (BOOL)isStableSocketCarrierActive;
 - (BOOL)openStableSocketCarrierWithError:(NSError **)error;

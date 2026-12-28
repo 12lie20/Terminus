@@ -13,22 +13,12 @@ static const NSUInteger kBulkWindowLimit = 262144;
 static const NSUInteger kBulkPollLimit = 524288;
 static const uint64_t kBulkSessionLimitMilliseconds =
     30ULL * 60ULL * 1000ULL;
+#if !KRW_SETUP_ONLY
 static const size_t kObservedWriteBufferLimit = 1U << 20;
+#endif
 
 _Static_assert(HOST_VM_INFO64_COUNT == 0x68,
                "24B156 HOST_VM_INFO64 count changed");
-
-static BOOL BulkIsCanonicalKernelAddress(uint64_t address) {
-    // Kernel MTE logical tags occupy bits 59:56. Normalize only that nibble
-    // for the range check while retaining the original tagged address for IO.
-    uint64_t normalized = address | 0x0f00000000000000ULL;
-    return (normalized & 0xffff800000000000ULL) ==
-        0xffff800000000000ULL;
-}
-
-static NSString *BulkHex64(uint64_t value) {
-    return [NSString stringWithFormat:@"0x%016llx", value];
-}
 
 static BOOL BulkUsesComposedExactWrite(const KRWTargetProfile *profile) {
     return profile && profile->transientZeroWrite;
@@ -93,10 +83,12 @@ static NSData *BulkHostStatisticsCacheCopy(
                    output:(void *)output
                      size:(size_t)size
                     error:(NSError **)error;
+#if !KRW_SETUP_ONLY
 - (BOOL)observedWriteBufferAtAddress:(uint64_t)address
                                input:(const void *)input
                                 size:(size_t)size
                                error:(NSError **)error;
+#endif
 - (BOOL)setBulkReadDataPointer:(uint64_t)value
                     forceExact:(BOOL)forceExact
                          error:(NSError **)error;
@@ -104,9 +96,11 @@ static NSData *BulkHostStatisticsCacheCopy(
                                   error:(NSError **)error;
 - (BOOL)waitForBulkReadDataPointer:(uint64_t)value
                              error:(NSError **)error;
+#if !KRW_SETUP_ONLY
 - (BOOL)waitForBulkReadValue:(uint64_t)value
                    atAddress:(uint64_t)address
                        error:(NSError **)error;
+#endif
 - (void)releaseObservedLoadResult:(nullable KRWModelLoadResult *)result;
 - (BOOL)performBulkReadSessionTeardownWithError:(NSError **)error;
 @end
@@ -117,10 +111,15 @@ static BOOL KRWBulkRead(KRWContext *context, uint64_t address,
                                 error:error];
 }
 
-static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
-                         const void *input, size_t size, NSError **error) {
+static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
+                            const void *input, size_t size, NSError **error) {
+#if KRW_SETUP_ONLY
+    return [context aneWriteAtAddress:address input:input size:size
+                                error:error];
+#else
     return [context observedWriteBufferAtAddress:address input:input size:size
                                            error:error];
+#endif
 }
 
 @implementation KRWContext (BulkSession)
@@ -286,11 +285,11 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
             // on the profile value matching the live kernel state.
             uint64_t observedEnd = 0;
             BOOL adoptable =
-                BulkIsCanonicalKernelAddress(observedPointer) &&
+                KRWIsCanonicalKernelAddress(observedPointer) &&
                 !__builtin_add_overflow(observedPointer,
                                         (uint64_t)windowSize - 1,
                                         &observedEnd) &&
-                BulkIsCanonicalKernelAddress(observedEnd);
+                KRWIsCanonicalKernelAddress(observedEnd);
             if (adoptable) {
                 originalData = observedPointer;
                 _bulk.originalData = originalData;
@@ -301,7 +300,7 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
                     userInfo:@{NSLocalizedDescriptionKey:
                         [NSString stringWithFormat:
                             @"acknowledgement cache observed %@ instead of %@",
-                            BulkHex64(observedPointer), BulkHex64(originalData)]}];
+                            KRWHex64(observedPointer), KRWHex64(originalData)]}];
             }
         }
         if (!redirected && !ackError) {
@@ -309,7 +308,7 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
                 userInfo:@{NSLocalizedDescriptionKey:
                     [NSString stringWithFormat:
                         @"acknowledgement cache observed %@ instead of %@",
-                        BulkHex64(observedPointer), BulkHex64(originalData)]}];
+                        KRWHex64(observedPointer), KRWHex64(originalData)]}];
         }
     }
     if (!redirected) {
@@ -359,11 +358,13 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
                          code:84 error:error];
     }
 
-    // Bulk mode is a private demo optimization. Switch the already selected
-    // ANE function pair once here, then restore the direct pair when the
-    // session ends. Public reads and writes do not branch on session state.
-    _readPrimitive = KRWBulkRead;
-    _writePrimitive = KRWBulkWrite;
+    // Socket setup and the demo share this temporary ANE read implementation.
+    // Switch the complete function pair once, then restore the direct pair
+    // when the session ends. Public reads and writes do not branch on state.
+    _primitives = (KRWPrimitivePair){
+        .read = KRWBulkRead,
+        .write = KRWSessionWrite,
+    };
     return YES;
 }
 
@@ -414,7 +415,7 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
     }
     return [self fail:[NSString stringWithFormat:
         @"bulk pointer acknowledgement timed out wanted=%@ observed=%@",
-        BulkHex64(value), BulkHex64(observed)] code:85 error:error];
+        KRWHex64(value), KRWHex64(observed)] code:85 error:error];
 }
 
 - (void)releaseObservedLoadResult:(KRWModelLoadResult *)result {
@@ -481,14 +482,14 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
                          code:85 error:error];
     }
     if (size == 0) return YES;
-    if (!output || !BulkIsCanonicalKernelAddress(address)) {
+    if (!output || !KRWIsCanonicalKernelAddress(address)) {
         return [self fail:@"bulk read received an invalid kernel range"
                          code:85 error:error];
     }
     uint64_t requestedEnd = 0;
     if (__builtin_add_overflow(address, (uint64_t)size - 1,
                                &requestedEnd) ||
-        !BulkIsCanonicalKernelAddress(requestedEnd)) {
+        !KRWIsCanonicalKernelAddress(requestedEnd)) {
         return [self fail:@"bulk read kernel range overflow"
                          code:85 error:error];
     }
@@ -535,7 +536,7 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
             hostCount != _profile->bulkReadCount) {
             return [self fail:[NSString stringWithFormat:
                 @"bulk copyout %@ failed kr=0x%x count=%u",
-                BulkHex64(windowStart), hostReturn, hostCount]
+                KRWHex64(windowStart), hostReturn, hostCount]
                              code:85 error:error];
         }
         memcpy(destination, (const uint8_t *)words + sourceOffset, amount);
@@ -546,6 +547,8 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
     }
     return YES;
 }
+
+#if !KRW_SETUP_ONLY
 
 - (BOOL)waitForBulkReadValue:(uint64_t)value
                    atAddress:(uint64_t)address
@@ -592,7 +595,7 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
     }
     return [self fail:[NSString stringWithFormat:
         @"observed write timed out address=%@ wanted=%@ observed=%@",
-        BulkHex64(address), BulkHex64(value), BulkHex64(observed)] code:87 error:error];
+        KRWHex64(address), KRWHex64(value), KRWHex64(observed)] code:87 error:error];
 }
 
 - (BOOL)observedWrite64AtAddress:(uint64_t)address
@@ -603,9 +606,9 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
                          code:87 error:error];
     }
     uint64_t addressEnd = 0;
-    if ((address & 7) != 0 || !BulkIsCanonicalKernelAddress(address) ||
+    if ((address & 7) != 0 || !KRWIsCanonicalKernelAddress(address) ||
         __builtin_add_overflow(address, sizeof(uint64_t), &addressEnd) ||
-        !BulkIsCanonicalKernelAddress(addressEnd - 1)) {
+        !KRWIsCanonicalKernelAddress(addressEnd - 1)) {
         return [self fail:@"observed write requires a canonical aligned 8-byte word"
                          code:87 error:error];
     }
@@ -728,9 +731,9 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
     }
     uint64_t last = 0;
     if (!input || size > kObservedWriteBufferLimit ||
-        !BulkIsCanonicalKernelAddress(address) ||
+        !KRWIsCanonicalKernelAddress(address) ||
         __builtin_add_overflow(address, (uint64_t)size - 1, &last) ||
-        !BulkIsCanonicalKernelAddress(last)) {
+        !KRWIsCanonicalKernelAddress(last)) {
         return [self fail:@"observed buffer write has an invalid range"
                          code:89 error:error];
     }
@@ -838,6 +841,8 @@ static BOOL KRWBulkWrite(KRWContext *context, uint64_t address,
 
     return YES;
 }
+
+#endif
 
 #pragma mark - Bulk session teardown
 

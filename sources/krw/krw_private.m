@@ -8,7 +8,7 @@ int krw_kread_bulk_session_begin(void) {
     [lock lock];
     @try {
         KRWContext *context = KRWAPIContext();
-        if (!context.universalPrimitiveActive) {
+        if (!context.primitiveActive) {
             return KRWAPISetError(KRWStatusNotReady,
                 @"bulk session requested before KRW initialization");
         }
@@ -55,7 +55,7 @@ int krw_kmax64(uint64_t address, uint64_t value) {
     [lock lock];
     @try {
         KRWContext *context = KRWAPIContext();
-        if (!context.universalPrimitiveActive) {
+        if (!context.primitiveActive) {
             return KRWAPISetError(KRWStatusNotReady, @"kmax64 before krw_init");
         }
         if ([context supportsStableSocketCarrier]) {
@@ -82,7 +82,7 @@ int krw_kwrite64_exact(uint64_t address, uint64_t value) {
     [lock lock];
     @try {
         KRWContext *context = KRWAPIContext();
-        if (!context.universalPrimitiveActive) {
+        if (!context.primitiveActive) {
             return KRWAPISetError(KRWStatusNotReady,
                                   @"kwrite64_exact before krw_init");
         }

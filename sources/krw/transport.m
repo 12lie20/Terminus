@@ -2,7 +2,6 @@
 
 #import <dlfcn.h>
 #import <objc/message.h>
-#import <sys/sysctl.h>
 #import <unistd.h>
 
 static NSString *const KRWTransportErrorDomain = @"com.0xjohnny.krw.transport";
@@ -49,73 +48,29 @@ static NSString *const KRWCloneMLIRBase64 =
     @"dXJjZXMvTWV0YWxQZXJmb3JtYW5jZVNoYWRlcnNHcmFwaC9tcHNncmFwaC9NZXRhbFBlcmZvcm1hbmNlU2hhZGVyc0dyYXBo"
     @"L0NvcmUvRmlsZXMvTVBTR3JhcGhVdGlsaXRpZXMubW0ACBUFBQEBCwGLAY0B";
 
-static BOOL KRWNeedsLegacyMPSDialectVersion(void);
+static NSData *KRWH12CloneMLIR(BOOL legacyMPSDialect) {
+    NSData *decoded = [[NSData alloc]
+        initWithBase64EncodedString:KRWCloneMLIRBase64 options:0];
+    NSMutableData *retargeted = [decoded mutableCopy];
+    NSData *oldArchitecture = [@"h14g"
+        dataUsingEncoding:NSASCIIStringEncoding];
+    NSRange range = [retargeted rangeOfData:oldArchitecture options:0
+                                      range:NSMakeRange(0, retargeted.length)];
+    if (decoded.length != 1917 || range.location == NSNotFound) return nil;
 
-static NSData *KRWH12CloneMLIR(void) {
-    static NSData *mlir;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSData *decoded = [[NSData alloc]
-            initWithBase64EncodedString:KRWCloneMLIRBase64 options:0];
-        NSMutableData *retargeted = [decoded mutableCopy];
-        NSData *oldArchitecture = [@"h14g"
-            dataUsingEncoding:NSASCIIStringEncoding];
-        NSRange range = [retargeted rangeOfData:oldArchitecture options:0
-                                          range:NSMakeRange(0,
-                                              retargeted.length)];
-        if (decoded.length == 1917 && range.location != NSNotFound) {
-            const char replacement[] = "h12g";
-            [retargeted replaceBytesInRange:range
-                                  withBytes:replacement
-                                     length:sizeof(replacement) - 1];
-            if (KRWNeedsLegacyMPSDialectVersion() &&
-                retargeted.length > 0x1b) {
-                uint8_t *bytes = retargeted.mutableBytes;
-                if (bytes[0x1b] == 0x1d) {
-                    // MPS dialect 1.3.14 (patch varint 0x1d) -> 1.3.13
-                    // (0x1b). The 24A446 compiler rejects newer versions.
-                    bytes[0x1b] = 0x1b;
-                }
-            }
-            mlir = [retargeted copy];
+    const char replacement[] = "h12g";
+    [retargeted replaceBytesInRange:range
+                          withBytes:replacement
+                             length:sizeof(replacement) - 1];
+    if (legacyMPSDialect && retargeted.length > 0x1b) {
+        uint8_t *bytes = retargeted.mutableBytes;
+        if (bytes[0x1b] == 0x1d) {
+            // MPS dialect 1.3.14 (patch varint 0x1d) -> 1.3.13
+            // (0x1b). The 24A446 compiler rejects newer versions.
+            bytes[0x1b] = 0x1b;
         }
-    });
-    return mlir;
-}
-
-static NSString *KRWSysctlString(const char *name) {
-    size_t size = 0;
-    if (sysctlbyname(name, NULL, &size, NULL, 0) != 0 || size == 0) {
-        return nil;
     }
-    NSMutableData *data = [NSMutableData dataWithLength:size];
-    if (sysctlbyname(name, data.mutableBytes, &size, NULL, 0) != 0) {
-        return nil;
-    }
-    const char *bytes = data.bytes;
-    if (!bytes || bytes[0] == '\0') return nil;
-    return [NSString stringWithUTF8String:bytes];
-}
-
-static BOOL KRWNeedsH12CloneTransport(void) {
-    NSString *machine = KRWSysctlString("hw.machine");
-    NSString *build = KRWSysctlString("kern.osversion");
-    // A13 H12 targets need the compiler-clone route: the direct precompiled
-    // loader rejects their carrier at program create.
-    return ([machine isEqualToString:@"iPhone12,1"] &&
-            [build isEqualToString:@"24B156"]) ||
-        ([machine isEqualToString:@"iPhone12,3"] &&
-         [build isEqualToString:@"24B156"]) ||
-        ([machine isEqualToString:@"iPhone12,8"] &&
-         ([build isEqualToString:@"24A446"] ||
-          [build isEqualToString:@"24B156"]));
-}
-
-static BOOL KRWNeedsLegacyMPSDialectVersion(void) {
-    // 24A446's ANE compiler ships the MPS dialect at 1.3.13; the pinned
-    // envelope was emitted against 1.3.14 and is rejected as too new.
-    return [KRWSysctlString("hw.machine") isEqualToString:@"iPhone12,8"] &&
-        [KRWSysctlString("kern.osversion") isEqualToString:@"24A446"];
+    return [retargeted copy];
 }
 
 static NSString *KRWModelOperationName(KRWModelOperation operation) {
@@ -357,6 +312,7 @@ static BOOL KRWDirectLoadClonedModel(
     NSUInteger _unloadFailureCount;
     NSString *_lastUnloadFailure;
     NSURL *_modelDirectory;
+    NSData *_cloneMLIR;
     unsigned int _qos;
     NSUInteger _sequence;
     BOOL _useH12CloneTransport;
@@ -373,9 +329,14 @@ static BOOL KRWDirectLoadClonedModel(
     }
 }
 
-- (BOOL)startWithError:(NSError **)error {
+- (BOOL)startForTargetProfile:(const KRWTargetProfile *)profile
+                        error:(NSError **)error {
     @synchronized (self) {
         if (_started) return YES;
+        if (!profile) {
+            if (error) *error = KRWTransportError(1, @"missing target profile");
+            return NO;
+        }
 
         if (!_framework) {
             _framework = dlopen(
@@ -418,7 +379,10 @@ static BOOL KRWDirectLoadClonedModel(
             return NO;
         }
 
-        _useH12CloneTransport = KRWNeedsH12CloneTransport();
+        _useH12CloneTransport =
+            profile->readCarrierKind == KRWReadCarrierNativeH12;
+        _cloneMLIR = _useH12CloneTransport ?
+            KRWH12CloneMLIR(profile->legacyMPSDialect) : nil;
         if (_useH12CloneTransport) {
             SEL modelWithConstants =
                 NSSelectorFromString(@"modelAtURL:key:mpsConstants:");
@@ -429,7 +393,7 @@ static BOOL KRWDirectLoadClonedModel(
             if (![(id)_modelClass respondsToSelector:modelWithConstants] ||
                 ![_client respondsToSelector:compileSelector] ||
                 ![_client respondsToSelector:connectionSelector] ||
-                !KRWH12CloneMLIR()) {
+                !_cloneMLIR) {
                 if (error) *error = KRWTransportError(
                     20, @"H12 compiler-clone transport unavailable");
                 return NO;
@@ -694,7 +658,7 @@ static BOOL KRWDirectLoadClonedModel(
         dataWithPropertyList:compilerPlist
                       format:NSPropertyListXMLFormat_v1_0
                      options:0 error:&setupError];
-    NSData *mlirData = KRWH12CloneMLIR();
+    NSData *mlirData = _cloneMLIR;
     NSURL *compilerURL = [packageURL
         URLByAppendingPathComponent:@"compiler_options.plist"];
     NSURL *mlirURL = [packageURL
@@ -855,7 +819,13 @@ static BOOL KRWDirectLoadClonedModel(
     NSLock *admissionLock = nil;
     BOOL stopAfterObservedRead = NO;
     @synchronized (self) {
-        if (!_started && ![self startWithError:error]) return nil;
+        if (!_started) {
+            if (error) {
+                *error = KRWTransportError(
+                    3, @"ANE transport used before target initialization");
+            }
+            return nil;
+        }
         admissionLock = _loadAdmissionLock;
         stopAfterObservedRead = _stopReadRetriesAfterObservedStore &&
             operation == KRWModelOperationRead;

@@ -14,16 +14,19 @@ static NSString *SystemValue(const char *name)
     if (sysctlbyname(name, data.mutableBytes, &size, NULL, 0) != 0) {
         return @"?";
     }
-    return [NSString stringWithUTF8String:data.bytes] ?: @"?";
+    NSString *value = [NSString stringWithUTF8String:data.bytes];
+    return value ? value : @"?";
 }
 
 @interface TerminusViewController : UIViewController
 @property(nonatomic) UITextView *output;
 @property(nonatomic) UIButton *runButton;
 @property(nonatomic) NSMutableArray<NSString *> *pendingLogs;
+@property(nonatomic) dispatch_queue_t worker;
 @property(nonatomic) BOOL logFlushPending;
 @property(nonatomic) BOOL running;
-@property(nonatomic) BOOL autoStarted;
+@property(nonatomic) BOOL started;
+@property(nonatomic) BOOL stopping;
 @end
 
 @implementation TerminusViewController
@@ -31,7 +34,7 @@ static NSString *SystemValue(const char *name)
 - (NSString *)headerText
 {
     return [NSString stringWithFormat:
-        @"Terminus\n%@ / %@\n\nTap START to initialize kernel read/write.\n",
+        @"Terminus\n%@ / %@\n\nInitializing kernel read/write.\n",
         SystemValue("hw.machine"), SystemValue("kern.osversion")];
 }
 
@@ -50,6 +53,8 @@ static NSString *SystemValue(const char *name)
     self.output.alwaysBounceVertical = YES;
     self.output.text = self.headerText;
     self.pendingLogs = [NSMutableArray array];
+    self.worker = dispatch_queue_create("Terminus.worker",
+                                        DISPATCH_QUEUE_SERIAL);
 
     self.runButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.runButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -82,11 +87,8 @@ static NSString *SystemValue(const char *name)
 - (void)viewDidAppear:(BOOL)animated
 {
     [super viewDidAppear:animated];
-    if (self.autoStarted ||
-        ![NSProcessInfo.processInfo.arguments containsObject:@"--auto"]) {
-        return;
-    }
-    self.autoStarted = YES;
+    if (self.started) return;
+    self.started = YES;
     [self run];
 }
 
@@ -136,6 +138,7 @@ static NSString *SystemValue(const char *name)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.running = NO;
+        if (self.stopping) return;
         self.runButton.enabled = status != KRWStatusOK;
         [self.runButton setTitle:status == KRWStatusOK ? @"READY" : @"TRY AGAIN"
                          forState:UIControlStateNormal];
@@ -144,7 +147,7 @@ static NSString *SystemValue(const char *name)
 
 - (void)run
 {
-    if (self.running) return;
+    if (self.running || self.stopping) return;
     self.running = YES;
     self.runButton.enabled = NO;
     self.output.text = self.headerText;
@@ -152,25 +155,59 @@ static NSString *SystemValue(const char *name)
     [self appendStage:@"Initialize"];
     [self append:@"Resolving KASLR and preparing the kernel primitive."];
 
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    dispatch_async(self.worker, ^{
         krw_log_block_t logger = ^(NSString *line) {
             [self appendLog:line];
         };
         int status = krw_init(logger);
         if (status != KRWStatusOK) {
             [self appendStage:@"FAIL"];
-            [self append:krw_last_error() ?: @"Initialization failed."];
+            NSString *message = krw_last_error();
+            [self append:message.length ? message : @"Initialization failed."];
             [self finish:status];
             return;
         }
 
         KRWInfo info = krw_info();
         [self appendStage:@"READY"];
-        [self append:@"Universal kernel buffer read/write is active."];
+        [self append:@"Kernel buffer read/write is active."];
         [self append:[NSString stringWithFormat:
             @"Kernel base: %#llx\nKernel slide: %#llx",
             info.kernelBase, info.kernelSlide]];
         [self finish:KRWStatusOK];
+    });
+}
+
+- (void)stopWithCompletion:(dispatch_block_t)completion
+{
+    if (self.stopping) {
+        if (completion) {
+            dispatch_async(self.worker, ^{
+                dispatch_async(dispatch_get_main_queue(), completion);
+            });
+        }
+        return;
+    }
+    self.stopping = YES;
+    self.started = NO;
+    self.runButton.enabled = NO;
+    [self.runButton setTitle:@"STOPPING" forState:UIControlStateNormal];
+
+    dispatch_async(self.worker, ^{
+        int status = krw_deinit();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.stopping = NO;
+            self.running = NO;
+            self.runButton.enabled = YES;
+            [self.runButton setTitle:status == KRWStatusOK ? @"START" : @"TRY AGAIN"
+                             forState:UIControlStateNormal];
+            if (status != KRWStatusOK) {
+                [self appendStage:@"STOP FAILED"];
+                NSString *message = krw_last_error();
+                [self append:message.length ? message : @"Cleanup failed."];
+            }
+            if (completion) completion();
+        });
     });
 }
 
@@ -194,6 +231,30 @@ static NSString *SystemValue(const char *name)
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.rootViewController = [TerminusViewController new];
     [self.window makeKeyAndVisible];
+}
+
+- (void)sceneDidEnterBackground:(UIScene *)scene
+{
+    (void)scene;
+    UIApplication *application = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    dispatch_block_t endTask = ^{
+        if (task == UIBackgroundTaskInvalid) return;
+        UIBackgroundTaskIdentifier finishedTask = task;
+        task = UIBackgroundTaskInvalid;
+        [application endBackgroundTask:finishedTask];
+    };
+    task = [application beginBackgroundTaskWithExpirationHandler:^{
+        dispatch_async(dispatch_get_main_queue(), endTask);
+    }];
+
+    TerminusViewController *controller =
+        (TerminusViewController *)self.window.rootViewController;
+    if (![controller isKindOfClass:TerminusViewController.class]) {
+        endTask();
+        return;
+    }
+    [controller stopWithCompletion:endTask];
 }
 
 @end

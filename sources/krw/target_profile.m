@@ -8,6 +8,7 @@ static const KRWTargetProfile kProfiles[] = {
         .machine = "iPad16,1",
         .build = "24B156",
         .transientZeroWrite = NO,
+        .readCarrierKind = KRWReadCarrierGeneric,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x45a8000ULL,
         .traceRingBase = 0xfffffff00b56e790ULL,
@@ -17,6 +18,10 @@ static const KRWTargetProfile kProfiles[] = {
         .hostVMInfo64ControlBase = 0xfffffff00b39c0f0ULL,
         .hostVMInfo64DataBase = 0xfffffff00b42a650ULL,
         .hostVMInfo64Size = 0x1a0,
+        .socketPIDHashDescriptor = 0xfffffff00b4642e8ULL,
+        .socketApertureCountPointer = 0xfffffff007d9b8c8ULL,
+        .socketApertureTablePointer = 0xfffffff007d9b8d0ULL,
+        .socketDebug = 0xfffffff00b424478ULL,
         // host_statistics64 flavor 3/count 4 selects slot 7. Flavor 5/count
         // 12 selects slot 2 and observes slot 7's backing-pointer field.
         .bulkReadControlBase = 0xfffffff00b39c1e0ULL,
@@ -60,6 +65,7 @@ static const KRWTargetProfile kProfiles[] = {
         .machine = "iPhone12,1",
         .build = "24B156",
         .transientZeroWrite = YES,
+        .readCarrierKind = KRWReadCarrierNativeH12,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3fe8000ULL,
         .traceRingBase = 0xfffffff00afb3190ULL,
@@ -122,11 +128,16 @@ static const KRWTargetProfile kProfiles[] = {
     },
     {
         // iPhone 11 Pro (d421ap). Addresses come from its exact 24B156
-        // kernelcache; the bulk-cache slots are the only inferred fields.
+        // kernelcache. The cache slots were derived by layout and then
+        // exercised by the temporary setup reader on iPhone12,5.
         .identifier = "iphone12,3-24B156",
         .machine = "iPhone12,3",
+        // iPhone12,3 and iPhone12,5 share kernelcache.release.iphone12 in the
+        // combined 24B156 restore image. Both devices use the same A13 ANE.
+        .machineAlias = "iPhone12,5",
         .build = "24B156",
         .transientZeroWrite = YES,
+        .readCarrierKind = KRWReadCarrierNativeH12,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3ff8000ULL,
         .traceRingBase = 0xfffffff00afc3510ULL,
@@ -136,6 +147,14 @@ static const KRWTargetProfile kProfiles[] = {
         .hostVMInfo64ControlBase = 0xfffffff00ace00f0ULL,
         .hostVMInfo64DataBase = 0xfffffff00ad6d650ULL,
         .hostVMInfo64Size = 0x1a0,
+        // Shared iPhone12,3/12,5 kernelcache references: proc_find at
+        // 0xfffffff00a709d84, physical-aperture lookup at
+        // 0xfffffff00aa2c6f4/0xfffffff00aa2c708, and sbappendstream at
+        // 0xfffffff00a791bcc.
+        .socketPIDHashDescriptor = 0xfffffff00ada7058ULL,
+        .socketApertureCountPointer = 0xfffffff007c831b8ULL,
+        .socketApertureTablePointer = 0xfffffff007c831c0ULL,
+        .socketDebug = 0xfffffff00ad68038ULL,
         .bulkReadControlBase = 0xfffffff00ace01e0ULL,
         .bulkReadDataBase = 0xfffffff00ad6d8ecULL,
         .bulkReadFlavor = 3,
@@ -178,6 +197,7 @@ static const KRWTargetProfile kProfiles[] = {
         .machine = "iPhone12,8",
         .build = "24B156",
         .transientZeroWrite = YES,
+        .readCarrierKind = KRWReadCarrierNativeH12,
         .staticKernelBase = 0xfffffff00700c000ULL,
         // __LINKINFO begins at 0xfffffff00af5c000, the same measured image
         // boundary convention as the 24A446 profile below.
@@ -199,6 +219,10 @@ static const KRWTargetProfile kProfiles[] = {
         .hostVMInfo64ControlBase = 0xfffffff00ac380f0ULL,
         .hostVMInfo64DataBase = 0xfffffff00acc5650ULL,
         .hostVMInfo64Size = 0x1a0,
+        .socketPIDHashDescriptor = 0xfffffff00acff058ULL,
+        .socketApertureCountPointer = 0xfffffff007c631b8ULL,
+        .socketApertureTablePointer = 0xfffffff007c631c0ULL,
+        .socketDebug = 0xfffffff00acc0038ULL,
         .bulkReadControlBase = 0xfffffff00ac381e0ULL,
         // The flavor-3/5 chained fixups resolve against the fileset image
         // base 0xfffffff007004000, 0x8000 below the kernel __TEXT vmaddr.
@@ -241,6 +265,8 @@ static const KRWTargetProfile kProfiles[] = {
         .machine = "iPhone12,8",
         .build = "24A446",
         .transientZeroWrite = YES,
+        .readCarrierKind = KRWReadCarrierNativeH12,
+        .legacyMPSDialect = YES,
         .staticKernelBase = 0xfffffff00700c000ULL,
         .imageSize = 0x3f0c000ULL,
         .traceRingBase = 0xfffffff00aed8b80ULL,
@@ -301,6 +327,7 @@ static const KRWTargetProfile kProfiles[] = {
         .machine = "iPhone19,2",
         .build = "24A446",
         .transientZeroWrite = YES,
+        .readCarrierKind = KRWReadCarrierGeneric,
         .staticKernelBase = 0xfffffe000700c000ULL,
         .imageSize = 0x49e0000ULL,
         .traceRingBase = 0xfffffe000b9a5c68ULL,
@@ -350,6 +377,7 @@ static const KRWTargetProfile kProfiles[] = {
         .machine = "iPhone19,4",
         .build = "24A94425",
         .transientZeroWrite = YES,
+        .readCarrierKind = KRWReadCarrierGeneric,
         .staticKernelBase = 0xfffffe000700c000ULL,
         .imageSize = 0x49e4000ULL,
         .traceRingBase = 0xfffffe000b9a9c68ULL,
@@ -405,7 +433,11 @@ const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
                                              NSString *build) {
     for (size_t i = 0; i < sizeof(kProfiles) / sizeof(kProfiles[0]); ++i) {
         const KRWTargetProfile *profile = &kProfiles[i];
-        if ([machine isEqualToString:@(profile->machine)] &&
+        BOOL machineMatches =
+            [machine isEqualToString:@(profile->machine)] ||
+            (profile->machineAlias &&
+             [machine isEqualToString:@(profile->machineAlias)]);
+        if (machineMatches &&
             [build isEqualToString:@(profile->build)]) {
             return profile;
         }

@@ -32,6 +32,7 @@ def main() -> None:
         ("iPad16,1", "24B156"),
         ("iPhone12,1", "24B156"),
         ("iPhone12,3", "24B156"),
+        ("iPhone12,5", "24B156"),
         ("iPhone12,8", "24B156"),
         ("iPhone12,8", "24A446"),
         ("iPhone19,2", "24A446"),
@@ -49,6 +50,8 @@ def main() -> None:
     assert "@interface KRWContext" not in public
     assert "@interface KRWContext" in private
     assert 'setTitle:@"START"' in app
+    assert "viewDidAppear:" in app
+    assert "if (self.started) return;" in app
     assert "krw_run_probe" not in app
     for symbol in (
         "krw_kread_bulk_session_begin",
@@ -67,7 +70,7 @@ def main() -> None:
     assert "krw_kzero64" not in public
     assert "KRWStatusSlideStaged" not in public
     assert public.count("FOUNDATION_EXPORT") == 7
-    assert "activateUniversalPrimitiveWithError" in api
+    assert "activatePrimitiveWithError" in api
     assert "[gContext readAtAddress:address" in api
     assert "[gContext writeAtAddress:address" in api
     assert "krw_run_probe" not in api
@@ -83,45 +86,56 @@ def main() -> None:
     assert "kaslr_slide.c in Sources" in project
     assert "leak.c in Sources" in project
     assert "grabkernel.m in Sources" in project
+    assert "krw_ane_read.m in Sources" in project
+    assert "krw_ane_write.m in Sources" in project
     assert "krw_socket.m in Sources" in project
-    assert "krw_bulk.m" in project
-    assert "krw_bulk.m in Sources" not in project
+    assert "krw_util.m in Sources" in project
+    assert "krw_bulk.m in Sources" in project
+    assert "-DKRW_SETUP_ONLY=1" in project
     assert "krw_private.m" in project
     assert "krw_private.m in Sources" not in project
     assert "libkrw_conformance" not in project
 
     engine = read(KRW / "krw.m")
+    ane_read = read(KRW / "krw_ane_read.m")
+    ane_write = read(KRW / "krw_ane_write.m")
     bulk = read(KRW / "krw_bulk.m")
     socket = read(KRW / "krw_socket.m")
+    implementation = engine + ane_read + ane_write + bulk + socket
     transport = read(KRW / "transport.m")
     transport_header = read(KRW / "transport.h")
     readme = read(ROOT / "readme.md")
-    assert "_readPrimitive = KRWANEDirectRead" in engine
-    assert "_writePrimitive = KRWANEDirectWrite" in engine
-    assert "_readPrimitive = KRWBulkRead" in bulk
-    assert "_writePrimitive = KRWBulkWrite" in bulk
-    assert "_readPrimitive = KRWSocketRead" in engine
-    assert "_writePrimitive = KRWSocketWrite" in engine
+    assert ".read = KRWANEDirectRead" in engine
+    assert ".write = KRWANEDirectWrite" in engine
+    assert ".read = KRWBulkRead" in bulk
+    assert ".write = KRWSessionWrite" in bulk
+    assert ".read = KRWSocketRead" in engine
+    assert ".write = KRWSocketWrite" in engine
     assert "socketCarrierReadAtAddress" in socket
     assert "socketCarrierWriteAtAddress" in socket
-    assert "runProofWithError" not in engine
-    assert "runBulkProbeWithError" not in engine
-    assert "krw-relay-before.bin" not in engine
-    assert "krw-session.txt" not in engine
-    assert "_transcript" not in engine
-    assert "elapsed_ms" not in engine
-    assert "setSuppressLogging" not in engine + api + private_impl
-    assert "recordAPIEvent" not in engine + api + private
-    assert "tag:" not in engine
+    assert "SocketTargetForProfile" not in socket
+    assert "socketPIDHashDescriptor" in profiles
+    assert "readCarrierKind" in profiles
+    assert "startForTargetProfile" in transport
+    assert "KRWNeedsH12CloneTransport" not in transport
+    assert "runProofWithError" not in implementation
+    assert "runBulkProbeWithError" not in implementation
+    assert "krw-relay-before.bin" not in implementation
+    assert "krw-session.txt" not in implementation
+    assert "_transcript" not in implementation
+    assert "elapsed_ms" not in implementation
+    assert "setSuppressLogging" not in implementation + api + private_impl
+    assert "recordAPIEvent" not in implementation + api + private
+    assert "tag:" not in implementation
     for operation in ("Zero", "Maximum", "ExactWrite", "Read"):
-        assert f"operation:KRWModelOperation{operation}" in engine
+        assert f"operation:KRWModelOperation{operation}" in implementation
     assert "typedef NS_ENUM(NSUInteger, KRWModelOperation)" in transport_header
     assert 'hasPrefix:@"read-' not in transport
     assert "stopAfterObservedRead" in transport
     assert transport.count("operation == KRWModelOperationRead") == 1
-    assert "bootstrapRead64AtAddress" not in engine
-    assert "bootstrapWrite64AtAddress" not in engine
-    assert "composedWrite64AtAddress" in engine
+    assert "bootstrapRead64AtAddress" not in implementation
+    assert "bootstrapWrite64AtAddress" not in implementation
+    assert "composedWrite64AtAddress" in ane_write
     assert "NSProcessInfo" not in engine
     assert "KRW_SEED_SLIDE" not in engine
     assert "KRW_REQUIRE_SEED" not in engine
@@ -145,7 +159,10 @@ def main() -> None:
         "--h12-read-isolate",
         "--kaslr-timeout",
     ):
-        assert flag not in engine
+        assert flag not in implementation
+    assert 'containsObject:@"--auto"' not in app
+    assert "sceneDidEnterBackground:" in app
+    assert "stopWithCompletion:" in app
     assert '#import "kaslr_slide.h"' in engine
     assert "kslide_resolve(" in engine
     assert "https://x.com/ecc521" in readme

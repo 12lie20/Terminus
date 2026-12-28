@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "target_profile.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -24,7 +25,8 @@ typedef NS_ENUM(NSUInteger, KRWModelOperation) {
 
 @interface KRWTransport : NSObject
 
-- (BOOL)startWithError:(NSError **)error;
+- (BOOL)startForTargetProfile:(const KRWTargetProfile *)profile
+                        error:(NSError **)error;
 - (nullable KRWModelLoadResult *)loadModelData:(NSData *)data
                                      operation:(KRWModelOperation)operation
                                          error:(NSError **)error;

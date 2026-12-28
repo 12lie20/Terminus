@@ -1,10 +1,11 @@
 # Terminus
 
-Terminus uses the Apple Neural Engine (ANE) to copy bytes from and to kernel
-memory on iOS 27.0 through 27.2.1. Exact machine/build profiles supply the
-addresses needed to establish kernel access. After initialization, Terminus
-selects the runtime carrier, which is the mechanism that performs each read or
-write. It exposes the same serialized buffer API on every supported target.
+Terminus uses the Apple Neural Engine (ANE) to establish kernel access on iOS
+27.0 through 27.2.1. Exact machine/build profiles supply the required kernel
+addresses. When a profile contains verified socket addresses, initialization
+builds one persistent socket carrier and later reads and writes load no ANE
+models. Every target exposes the same serialized buffer API. Terminus has no
+runtime dependency on another kernel access project.
 It has been tested on the device/build pairs listed below.
 iOS 26.x and iOS 18.x are not susceptible to this bug.
 
@@ -21,6 +22,7 @@ Terminus has been tested on these device/build pairs:
 | iPad mini (A17 Pro, `iPad16,1`) | 27.2.1 | `24B156` |
 | iPhone 11 (`iPhone12,1`) | 27.2.1 | `24B156` |
 | iPhone 11 Pro (`iPhone12,3`) | 27.2.1 | `24B156` |
+| iPhone 11 Pro Max (`iPhone12,5`) | 27.2.1 | `24B156` |
 | iPhone SE (2nd generation, `iPhone12,8`) | 27.0.1 | `24A446` |
 | iPhone SE (2nd generation, `iPhone12,8`) | 27.2.1 | `24B156` |
 | iPhone 18 Pro (`iPhone19,2`) | 27.0.1 | `24A446` |
@@ -66,28 +68,37 @@ state before returning to the caller. The public API in
 [krw.h](sources/krw/krw.h) has one read function and one write function.
 `krw_init` selects and activates the carrier. `krw_kreadbuf` and
 `krw_kwritebuf` then accept unaligned byte ranges that can cross kernel pages.
-Callers do not select profiles, manage bulk sessions, or choose write
-carriers. Carrier-specific operations used by the bundled demo are private.
+Callers do not select profiles or carriers, and the public API exposes no
+session modes. Carrier-specific operations used by the bundled demo are private.
 The optional logger receives lifecycle status and final errors in memory.
 Terminus does not emit a record for each kernel operation or persist kernel
 operation transcripts or relay contents.
 
-On iPad mini (A17 Pro), `iPad16,1`, and iPhone SE (2nd generation),
-`iPhone12,8`, with build `24B156`, `krw_init` uses ANE to set up one Unix
-socket. The kernel manages its receive queue. Terminus then waits for ANE
-work to finish. Later `krw_kreadbuf` and `krw_kwritebuf`
-calls use the socket without loading an ANE model. Each socket call accesses
-at most eight bytes within one 16 KiB kernel page. Writes check the copied
-bytes. If a step fails, they try to restore the original bytes. One public
-write is limited to 1 MiB. The caller must supply a mapped kernel address.
+On iPad mini (A17 Pro), `iPad16,1`; iPhone 11 Pro and Pro Max,
+`iPhone12,3` and `iPhone12,5`; and iPhone SE (2nd generation), `iPhone12,8`,
+with build `24B156`, `krw_init` uses ANE to set up one Unix socket. A temporary
+internal read session inspects the process, page tables and socket. It is
+closed before the socket queue changes. Terminus then waits for all ANE work
+to finish. Later `krw_kreadbuf` and `krw_kwritebuf` calls use the socket without
+loading an ANE model. Each socket call accesses at most eight bytes within one
+16 KiB kernel page. Writes check the copied bytes. If a step fails, they try
+to restore the original bytes. One public write is limited to 1 MiB. The caller
+must supply a mapped kernel address.
 
-For these targets, build with `ARCHS=arm64e`. `START` or `--auto` initializes
-the session and leaves kernel buffer I/O active. `krw_deinit` restores the
-socket queue and releases both file descriptors and the locked app page. Five
+For these targets, opening Terminus initializes one session and leaves kernel
+buffer I/O active. Moving the app to the background calls `krw_deinit`, which
+restores the socket queue and releases both file descriptors and the locked
+app page. Five
 earlier physical-device runs passed 50,000 reads and 2,500 write-and-restore
 cycles in total, with no reported operation or cleanup failure. These five
 runs do not measure long-term reliability. The iPhone SE socket route uses
 addresses verified in its exact kernelcache.
+
+An iPhone 11 Pro Max (`iPhone12,5`) on `24B156` also passed the complete
+standalone path. A cold run recovered KASLR and reached the socket carrier
+within 24 seconds. Setup verified a socket read, a socket write, readback,
+restoration and queue normalization. Background cleanup then restored the
+queue and stopped the session without rebooting the device.
 
 ### How the stable carrier works
 
