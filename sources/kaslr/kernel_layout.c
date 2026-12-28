@@ -1397,9 +1397,8 @@ static int KRWResolveScratch(const KRWReader *reader,
                              size_t reasonSize)
 {
     KRWSection bss = {0};
-    char ignored[160] = {0};
     const bool haveBSS = KRWFindSection(
-        reader, kernelData, "__bss", &bss, ignored, sizeof(ignored)) == 0;
+        reader, kernelData, "__bss", &bss, NULL, 0) == 0;
     uint64_t dataEnd = 0;
     uint64_t bssEnd = 0;
     const bool haveDataPad = haveBSS &&
@@ -1463,13 +1462,12 @@ static int KRWResolveScratch(const KRWReader *reader,
             segment = "__DATA";
             owners = 1;
         }
-        char candidateReason[160] = {0};
         if (KRWCountScratchOwners(reader, candidates[kind],
                 layout->scratchSize, image, segment, owners,
-                candidateReason, sizeof(candidateReason)) == 0 &&
+                NULL, 0) == 0 &&
             KRWValidateScratchBytes(reader, &collection->root,
                 candidates[kind], layout->scratchSize,
-                candidateReason, sizeof(candidateReason)) == 0) {
+                NULL, 0) == 0) {
             layout->scratchBase = candidates[kind];
             return 0;
         }

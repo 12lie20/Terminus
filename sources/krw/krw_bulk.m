@@ -423,8 +423,7 @@ static BOOL KRWSessionWrite(KRWContext *context, uint64_t address,
     // Every result already owns a delayed unload. Queue an immediate unload
     // after the mapped store is visible. If this request fails, the delayed
     // unload remains responsible for releasing the model.
-    NSError *ignored = nil;
-    [_transport acknowledgeObservedLoadResult:result error:&ignored];
+    [_transport acknowledgeObservedLoadResult:result error:nil];
 }
 
 - (BOOL)setBulkReadDataPointer:(uint64_t)value

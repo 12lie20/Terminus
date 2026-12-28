@@ -568,8 +568,7 @@ typedef struct {
             // scratch window. The socket reads and later restores exactly
             // the first eight bytes without another ANE call.
             scratchAddress = self.reversibleScratchBase;
-            if (!scratchAddress || self.reversibleScratchSize !=
-                    kSocketScratchSpan ||
+            if (!scratchAddress ||
                 !KRWIsCanonicalKernelAddress(scratchAddress) ||
                 (scratchAddress & 7) != 0) {
                 failure = @"reversible kernel scratch cell is unavailable";
@@ -689,7 +688,7 @@ typedef struct {
             memcpy(_socket.savedQueue, savedQueue, sizeof(savedQueue));
             _socket.active = YES;
         } else {
-            // This final short send is the proposed ANE-free teardown. Its
+            // This final short send is the ANE-free teardown. Its
             // destination spans the queue byte count, limits, and three links.
             // Writing -48 as the byte count makes sbcompress's later +48 update
             // return the count to zero. No fake message may remain at close.

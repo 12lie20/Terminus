@@ -285,10 +285,6 @@ static BOOL KRWSocketWrite(KRWContext *context, uint64_t address,
 @property(nonatomic, readwrite) uint64_t scratchAddress;
 @property(nonatomic, readwrite, getter=isReady) BOOL ready;
 @property(nonatomic, readwrite, copy) NSString *lastError;
-@property(nonatomic, readonly) uint64_t reversibleScratchBase;
-@property(nonatomic, readonly) size_t reversibleScratchSize;
-- (void)emit:(NSString *)line;
-- (void)selectANEDirectPrimitives;
 @end
 
 static void KSLideLogToContext(void *opaque, const char *message) {
@@ -355,10 +351,6 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         return 0;
     }
     return base;
-}
-
-- (size_t)reversibleScratchSize {
-    return self.reversibleScratchBase != 0 ? KRWReversibleScratchSpan : 0;
 }
 
 - (NSURL *)documentsURL {

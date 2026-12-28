@@ -12,6 +12,5 @@ int KRWAPIValidateBuffer(uint64_t address,
                          const void *_Nullable buffer,
                          size_t size,
                          NSString *operation);
-NSString *KRWAPIHex64(uint64_t value);
 
 NS_ASSUME_NONNULL_END

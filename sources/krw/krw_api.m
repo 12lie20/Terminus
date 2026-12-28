@@ -23,10 +23,6 @@ NSRecursiveLock *KRWAPILock(void) {
     return lock;
 }
 
-NSString *KRWAPIHex64(uint64_t value) {
-    return KRWHex64(value);
-}
-
 static void KRWAPILog(NSString *message) {
     if (gLogger) gLogger(message ?: @"");
 }
@@ -107,7 +103,7 @@ int KRWAPIValidateBuffer(uint64_t address,
         return KRWAPISetError(KRWStatusOutOfRange,
             [NSString stringWithFormat:
                 @"%@ range %@+0x%zx is not canonical kernel memory",
-                operation, KRWAPIHex64(address), size]);
+                operation, KRWHex64(address), size]);
     }
     return KRWStatusOK;
 }
@@ -150,8 +146,8 @@ int krw_init(krw_log_block_t logger) {
 
         KRWAPIClearError();
         KRWAPILog([NSString stringWithFormat:
-            @"KRW ready: slide=%@ base=%@", KRWAPIHex64(gContext.slide),
-            KRWAPIHex64(gContext.runtimeKernelBase)]);
+            @"KRW ready: slide=%@ base=%@", KRWHex64(gContext.slide),
+            KRWHex64(gContext.runtimeKernelBase)]);
         return KRWStatusOK;
     } @finally {
         [lock unlock];
@@ -189,7 +185,7 @@ int krw_kreadbuf(uint64_t address, void *output, size_t size) {
                                error:&error]) {
             return KRWAPISetError(KRWStatusPrimitiveFailed,
                 [NSString stringWithFormat:@"kreadbuf %@ failed: %@",
-                    KRWAPIHex64(address),
+                    KRWHex64(address),
                     error.localizedDescription ?: gContext.lastError]);
         }
         KRWAPIClearError();
@@ -211,7 +207,7 @@ int krw_kwritebuf(uint64_t address, const void *input, size_t size) {
                                 error:&error]) {
             return KRWAPISetError(KRWStatusPrimitiveFailed,
                 [NSString stringWithFormat:@"kwritebuf %@ failed: %@",
-                    KRWAPIHex64(address),
+                    KRWHex64(address),
                     error.localizedDescription ?: gContext.lastError]);
         }
         KRWAPIClearError();

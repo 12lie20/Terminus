@@ -442,9 +442,8 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         [self write64MaxAtAddress:control + 8 value:0x100
                             error:&freezeError];
     if (!freezeCurrent) {
-        NSError *ignored = nil;
-        [self zero64AtAddress:control + 8 error:&ignored];
-        [self zero64AtAddress:control error:&ignored];
+        [self zero64AtAddress:control + 8 error:nil];
+        [self zero64AtAddress:control error:nil];
         return [self fail:[NSString stringWithFormat:
             @"HOST_VM_INFO64 cache freeze failed: %@",
             freezeError.localizedDescription ?: @"unknown"]
@@ -454,9 +453,8 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     // Take the restore baseline after the control record is frozen.
     NSData *relayBefore = HostVMInfo64Copy(1, &hostReturn, &hostCount);
     if (!relayBefore) {
-        NSError *ignored = nil;
-        [self zero64AtAddress:control + 8 error:&ignored];
-        [self zero64AtAddress:control error:&ignored];
+        [self zero64AtAddress:control + 8 error:nil];
+        [self zero64AtAddress:control error:nil];
         return [self fail:[NSString stringWithFormat:
             @"HOST_VM_INFO64 frozen baseline failed kr=0x%x count=%u",
             hostReturn, hostCount] code:37 error:error];
@@ -468,9 +466,8 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         // unobservable write into the forged context.
         uint32_t gateCount = KRWRead32(relayBefore, 0x70);
         if (gateCount > 0x100) {
-            NSError *ignored = nil;
-            [self zero64AtAddress:control + 8 error:&ignored];
-            [self zero64AtAddress:control error:&ignored];
+            [self zero64AtAddress:control + 8 error:nil];
+            [self zero64AtAddress:control error:nil];
             return [self fail:@"H11 read-gate count exceeds 0x100"
                              code:37 error:error];
         }

@@ -128,7 +128,6 @@ typedef struct {
 @property(nonatomic, readwrite, getter=isReady) BOOL ready;
 @property(nonatomic, readonly, getter=isPrimitiveActive) BOOL primitiveActive;
 @property(nonatomic, readonly) uint64_t reversibleScratchBase;
-@property(nonatomic, readonly) size_t reversibleScratchSize;
 
 - (BOOL)fail:(NSString *)message code:(NSInteger)code error:(NSError **)error;
 - (BOOL)activatePrimitiveWithError:(NSError **)error;

@@ -67,7 +67,7 @@ int krw_kmax64(uint64_t address, uint64_t value) {
                                 loadResult:NULL error:&error]) {
             return KRWAPISetError(KRWStatusPrimitiveFailed,
                 [NSString stringWithFormat:@"kmax64 %@ failed: %@",
-                    KRWAPIHex64(address),
+                    KRWHex64(address),
                     error.localizedDescription ?: context.lastError]);
         }
         KRWAPIClearError();
@@ -93,7 +93,7 @@ int krw_kwrite64_exact(uint64_t address, uint64_t value) {
         if (![context write64ExactAtAddress:address value:value error:&error]) {
             return KRWAPISetError(KRWStatusPrimitiveFailed,
                 [NSString stringWithFormat:@"kwrite64_exact %@ failed: %@",
-                    KRWAPIHex64(address),
+                    KRWHex64(address),
                     error.localizedDescription ?: context.lastError]);
         }
         KRWAPIClearError();
@@ -146,7 +146,7 @@ int krw_kwrite64_observed(uint64_t address, uint64_t value) {
                                           error:&error]) {
             return KRWAPISetError(KRWStatusPrimitiveFailed,
                 [NSString stringWithFormat:
-                    @"kwrite64_observed %@ failed: %@", KRWAPIHex64(address),
+                    @"kwrite64_observed %@ failed: %@", KRWHex64(address),
                     error.localizedDescription ?: context.lastError]);
         }
         KRWAPIClearError();
