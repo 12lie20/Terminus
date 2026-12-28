@@ -10,6 +10,10 @@
     "image_size": "0x49e0000",
     "scratch_base": "0xfffffe000b9e9000",
     "scratch_size": "0x3000",
+    "socket_aperture_count_pointer": "0xfffffe0007f3ca60",
+    "socket_aperture_table_pointer": "0xfffffe0007f3ca68",
+    "socket_debug": "0xfffffe000b7c8678",
+    "socket_pid_hash_descriptor": "0xfffffe000b87f948",
     "static_kernel_base": "0xfffffe000700c000",
     "text_exec_base": "0xfffffe000ab7c000",
     "text_exec_probe_size": "0x100000",
@@ -50,6 +54,7 @@
     "ane_zero_store": "0xfffffe0008d2bfe4 (bf0318f8: STUR XZR, [X29,#-0x80])",
     "bulk_flavor_3_table_index": 7,
     "bulk_flavor_5_table_index": 2,
+    "dynamic_socket_offsets_runtime_validated": false,
     "graphics_data_base": "0xfffffe000b9a1240",
     "graphics_data_size": "0x1ca48",
     "host_cache_counts": {
@@ -63,6 +68,8 @@
     "ida_database": "kernelcache.release.iPhone19,2.24A446.i64",
     "ida_full_analysis_function_count": 223165,
     "ida_full_analysis_status": "complete",
+    "physical_aperture_signature": "0xfffffe000b44b224",
+    "pid_hash_signature": "0xfffffe000b126174",
     "scratch_derivation": "final page-aligned 0x3000 bytes of anonymous writable __DATA_hidden tail immediately before __LINKINFO",
     "scratch_post_analysis": {
       "functions": 0,
@@ -71,6 +78,7 @@
       "nonzero_bytes": 0,
       "xrefs": 0
     },
+    "socket_debug_string_reference": "0xfffffe000b1ac448",
     "trace_counter_offset": "0x1ca28",
     "trace_ring_offset": "0x4a28",
     "write_max_saved_register": "x24",

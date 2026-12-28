@@ -419,6 +419,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         _profile->readCarrierKind == KRWReadCarrierNativeH12;
     if (_readTemplate && _writeTemplate && _exactWriteTemplate &&
         _zeroTemplate && _zeroMapLayoutReady &&
+        _maximumWriteLayoutReady && _exactWriteLayoutReady &&
         ((nativeRead && _nativeReadLayoutReady) ||
          (!nativeRead && _genericReadLayoutReady))) return YES;
     _readTemplate = [self templateNamed:@(_profile->readTemplate)
@@ -453,6 +454,24 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                                   error:error];
     if (!_zeroTemplate) return NO;
     NSString *layoutError = nil;
+    if (!KRWHWXResolveMaximumWriteLayout(
+            _writeTemplate, &_maximumWriteLayout, &layoutError)) {
+        return [self fail:[NSString stringWithFormat:
+            @"maximum-write HWX layout rejected: %@",
+            layoutError ?: @"unknown layout failure"]
+                         code:10 error:error];
+    }
+    _maximumWriteLayoutReady = YES;
+    layoutError = nil;
+    if (!KRWHWXResolveExactWriteLayout(
+            _exactWriteTemplate, &_exactWriteLayout, &layoutError)) {
+        return [self fail:[NSString stringWithFormat:
+            @"exact-write HWX layout rejected: %@",
+            layoutError ?: @"unknown layout failure"]
+                         code:10 error:error];
+    }
+    _exactWriteLayoutReady = YES;
+    layoutError = nil;
     if (nativeRead) {
         const uint32_t requiredPlanes[KRWHWXNativeReadMapCount] = {
             _profile->readSinkLowPlane, 251,

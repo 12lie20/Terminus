@@ -34,6 +34,13 @@ validating their reads, writes and cleanup on hardware. Derivation records are
 kept in [device_profiles](device_profiles/), with the supporting profile and
 model-building helpers in [tools](tools/).
 
+The kernel profile tool now finds the moving globals from instruction flow,
+Mach-O sections and chained pointers in the exact kernelcache. It then checks
+the result against a confirmed device record. The runtime HWX parser resolves
+read, zero, maximum-write and exact-write patch locations from model symbols,
+relocations and graph structure. The write path contains no fixed model file
+offsets.
+
 Those details can differ between devices on the same release and between
 builds for the same device. Model admission varies as well: some targets load
 precompiled carriers directly, while others require a compiler-created clone.

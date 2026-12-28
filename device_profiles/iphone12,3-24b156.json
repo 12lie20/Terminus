@@ -8,6 +8,8 @@
     "host_vm_info64_data_base": "0xfffffff00ad6d650",
     "host_vm_info64_size": "0x1a0",
     "image_size": "0x3ff8000",
+    "scratch_base": "0xfffffff00adad000",
+    "scratch_size": "0x3000",
     "socket_aperture_count_pointer": "0xfffffff007c831b8",
     "socket_aperture_table_pointer": "0xfffffff007c831c0",
     "socket_debug": "0xfffffff00ad68038",
@@ -20,6 +22,11 @@
   },
   "ane_interface": "com.apple.driver.AppleH11ANEInterface",
   "build": "24B156",
+  "dynamic_layout_runtime_validation": {
+    "date": "2026-12-27",
+    "device": "iPhone12,5 / 24B156",
+    "result": "All HWX patch locations resolved from the sealed models. Terminus reached the persistent socket READY state, then background cleanup reported KRW stopped."
+  },
   "evidence": {
     "graphics_data_base": "0xfffffff00afbeae8",
     "graphics_data_size": "0x1ca48",

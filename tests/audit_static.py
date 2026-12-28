@@ -99,6 +99,7 @@ def main() -> None:
     engine = read(KRW / "krw.m")
     ane_read = read(KRW / "krw_ane_read.m")
     ane_write = read(KRW / "krw_ane_write.m")
+    hwx_layout = read(KRW / "hwx_layout.m")
     bulk = read(KRW / "krw_bulk.m")
     socket = read(KRW / "krw_socket.m")
     implementation = engine + ane_read + ane_write + bulk + socket
@@ -136,6 +137,19 @@ def main() -> None:
     assert "bootstrapRead64AtAddress" not in implementation
     assert "bootstrapWrite64AtAddress" not in implementation
     assert "composedWrite64AtAddress" in ane_write
+    assert "KRWHWXResolveMaximumWriteLayout" in hwx_layout
+    assert "KRWHWXResolveExactWriteLayout" in hwx_layout
+    for frozen_offset in (
+        "0x4204", "0x5328", "0x40d0", "0x51f4",
+        "0x4f40", "0x6064", "0x6aa8", "0x5cc8", "0x4ca0",
+        "0x6600", "0x6734", "0x6638", "0x676c",
+        "0x6d70", "0x6ea4", "0x6fd8", "0x710c",
+        "0x6fa0", "0x70d4", "0x5158",
+    ):
+        assert frozen_offset not in ane_write
+    assert (ROOT / "tools" / "kernel_profile.py").exists()
+    assert (ROOT / "tools" / "hwx_profile.py").exists()
+    assert (ROOT / "device_profiles" / "hwx-layouts.json").exists()
     assert "NSProcessInfo" not in engine
     assert "KRW_SEED_SLIDE" not in engine
     assert "KRW_REQUIRE_SEED" not in engine

@@ -90,9 +90,13 @@ typedef struct {
     KRWHWXNativeReadLayout _nativeReadLayout;
     KRWHWXGenericReadLayout _genericReadLayout;
     KRWHWXZeroMapLayout _zeroMapLayout;
+    KRWHWXMaximumWriteLayout _maximumWriteLayout;
+    KRWHWXExactWriteLayout _exactWriteLayout;
     BOOL _nativeReadLayoutReady;
     BOOL _genericReadLayoutReady;
     BOOL _zeroMapLayoutReady;
+    BOOL _maximumWriteLayoutReady;
+    BOOL _exactWriteLayoutReady;
     const KRWTargetProfile *_profile;
     KRWPrimitivePair _primitives;
     BOOL _exactScratchReady;

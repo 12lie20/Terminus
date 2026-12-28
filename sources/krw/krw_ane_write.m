@@ -32,17 +32,6 @@ static const uint64_t kExactLogBufferOffset = 0x29d0ULL;
 static const uint64_t kExactLogRecordSize = 0x30ULL;
 static const uint64_t kExactScratchEndOffset = 0x2fe8ULL;
 
-static const NSUInteger kH18ZeroDescriptorOffsets[2] = {0x4f40, 0x6064};
-static const NSUInteger kH18ZeroRedirectLowMapOffsets[2] = {
-    0x4204, 0x5328,
-};
-static const NSUInteger kH18ZeroRedirectHighMapOffsets[2] = {
-    0x40d0, 0x51f4,
-};
-static const NSUInteger kMaxWriteValueLowOffsets[3] = {
-    0x6aa8, 0x5cc8, 0x4ca0,
-};
-
 static BOOL UsesComposedExactWrite(const KRWTargetProfile *profile) {
     return profile && profile->transientZeroWrite;
 }
@@ -205,15 +194,17 @@ static BOOL UsesH12NativeReadCarrier(const KRWTargetProfile *profile) {
     }
     if (_profile->zeroMapCount == 2) {
         for (NSUInteger i = 0; i < 2; ++i) {
-            NSUInteger descriptor = kH18ZeroDescriptorOffsets[i];
+            NSUInteger descriptor = _zeroMapLayout.descriptorFileOffsets[i];
             if (KRWRead32(_zeroTemplate, descriptor + 0x24) != 4 ||
                 KRWRead32(_zeroTemplate, descriptor + 0x2c) != 2 ||
                 KRWRead32(_zeroTemplate, descriptor + 0x34) != 0x00010004) {
                 return [self fail:@"zero64 H18 native descriptor mismatch"
                                   code:23 error:error];
             }
-            const NSUInteger low = kH18ZeroRedirectLowMapOffsets[i];
-            const NSUInteger high = kH18ZeroRedirectHighMapOffsets[i];
+            const NSUInteger low =
+                _zeroMapLayout.redirectLowMapFileOffsets[i];
+            const NSUInteger high =
+                _zeroMapLayout.redirectHighMapFileOffsets[i];
             if (KRWRead32(_zeroTemplate, low + 0x34) != 0x00060001 ||
                 KRWRead32(_zeroTemplate, high + 0x34) != 0x00070002 ||
                 KRWRead32(_zeroTemplate, low + 0x64) != 103 ||
@@ -236,17 +227,27 @@ static BOOL UsesH12NativeReadCarrier(const KRWTargetProfile *profile) {
         const uint64_t redirect = self.scratchAddress +
             kZeroRedirectProcedureOffset;
         for (NSUInteger i = 0; i < 2; ++i) {
-            KRWWrite32(model, kH18ZeroRedirectLowMapOffsets[i] + 0x9c,
-                    (uint32_t)redirect);
-            KRWWrite32(model, kH18ZeroRedirectHighMapOffsets[i] + 0x9c,
-                    (uint32_t)(redirect >> 32));
+            if (!KRWWrite32(model,
+                    _zeroMapLayout.redirectLowMapFileOffsets[i] + 0x9c,
+                    (uint32_t)redirect) ||
+                !KRWWrite32(model,
+                    _zeroMapLayout.redirectHighMapFileOffsets[i] + 0x9c,
+                    (uint32_t)(redirect >> 32))) {
+                return [self fail:@"zero64 redirect patch failed"
+                                 code:23 error:error];
+            }
         }
     }
     for (uint32_t i = 0; i < _profile->zeroMapCount; ++i) {
-        KRWWrite32(model, _zeroMapLayout.lowMapFileOffsets[i] + 0x9c,
-                (uint32_t)encoded);
-        KRWWrite32(model, _zeroMapLayout.highMapFileOffsets[i] + 0x9c,
-                (uint32_t)(encoded >> 32));
+        if (!KRWWrite32(model,
+                        _zeroMapLayout.lowMapFileOffsets[i] + 0x9c,
+                        (uint32_t)encoded) ||
+            !KRWWrite32(model,
+                        _zeroMapLayout.highMapFileOffsets[i] + 0x9c,
+                        (uint32_t)(encoded >> 32))) {
+            return [self fail:@"zero64 target patch failed"
+                             code:23 error:error];
+        }
     }
     KRWModelLoadResult *result = [_transport loadModelData:model
         operation:KRWModelOperationZero error:error];
@@ -282,29 +283,9 @@ static BOOL UsesH12NativeReadCarrier(const KRWTargetProfile *profile) {
         return [self fail:@"write carrier is not pinned for this build"
                          code:26 error:error];
     }
-    if (_writeTemplate.length != 81920 ||
-        KRWRead32(_writeTemplate, 0x6600) != 0 ||
-        KRWRead32(_writeTemplate, 0x6734) != 1 ||
-        KRWRead32(_writeTemplate, 0x6638) != 0 ||
-        KRWRead32(_writeTemplate, 0x676c) != 0 ||
-        KRWRead32(_writeTemplate, kMaxWriteValueLowOffsets[0]) != 0 ||
-        KRWRead32(_writeTemplate, kMaxWriteValueLowOffsets[0] + 8) != 0 ||
-        KRWRead32(_writeTemplate, 0x512c) != 0x00010004 ||
-        KRWRead64(_writeTemplate, 0x5158) != 0xf8) {
+    if (_writeTemplate.length != _profile->writeTemplateSize ||
+        !_maximumWriteLayoutReady) {
         return [self fail:@"write64_max template scalar mismatch" code:26 error:error];
-    }
-    if (_profile->zeroMapCount == 2) {
-        for (NSUInteger i = 1;
-             i < sizeof(kMaxWriteValueLowOffsets) /
-                 sizeof(kMaxWriteValueLowOffsets[0]);
-             ++i) {
-            const NSUInteger low = kMaxWriteValueLowOffsets[i];
-            if (KRWRead32(_writeTemplate, low) != 0 ||
-                KRWRead32(_writeTemplate, low + 8) != 0) {
-                return [self fail:@"write64_max H18 scalar mismatch"
-                                  code:26 error:error];
-            }
-        }
     }
     NSMutableData *model = _writeModelScratch;
     if (model == nil) {
@@ -315,14 +296,23 @@ static BOOL UsesH12NativeReadCarrier(const KRWTargetProfile *profile) {
         }
         _writeModelScratch = model;
     }
-    KRWWrite32(model, 0x6600, _profile->writeLowPlane);
-    KRWWrite32(model, 0x6638, (uint32_t)address);
-    KRWWrite32(model, 0x6734, _profile->writeHighPlane);
-    KRWWrite32(model, 0x676c, (uint32_t)(address >> 32));
-    const NSUInteger valueOffset = kMaxWriteValueLowOffsets[0];
-    KRWWrite32(model, valueOffset, (uint32_t)value);
-    KRWWrite32(model, valueOffset + 8, (uint32_t)(value >> 32));
-    KRWWrite64(model, 0x5158, 0);
+    const NSUInteger lowMap =
+        _maximumWriteLayout.targetMapFileOffsets[0];
+    const NSUInteger highMap =
+        _maximumWriteLayout.targetMapFileOffsets[1];
+    const NSUInteger valueOffset =
+        _maximumWriteLayout.valueLowFileOffsets[0];
+    if (!KRWWrite32(model, lowMap + 0x64, _profile->writeLowPlane) ||
+        !KRWWrite32(model, lowMap + 0x9c, (uint32_t)address) ||
+        !KRWWrite32(model, highMap + 0x64, _profile->writeHighPlane) ||
+        !KRWWrite32(model, highMap + 0x9c,
+                    (uint32_t)(address >> 32)) ||
+        !KRWWrite32(model, valueOffset, (uint32_t)value) ||
+        !KRWWrite32(model, valueOffset + 8, (uint32_t)(value >> 32)) ||
+        !KRWWrite64(model, _maximumWriteLayout.loadControlFileOffset, 0)) {
+        return [self fail:@"write64_max model patch failed"
+                         code:26 error:error];
+    }
     KRWModelLoadResult *result = [_transport loadModelData:model
         operation:KRWModelOperationMaximum
         error:error];
@@ -752,28 +742,8 @@ static BOOL UsesH12NativeReadCarrier(const KRWTargetProfile *profile) {
         usleep(1200 * 1000);
     }
 
-    if (_exactWriteTemplate.length != 81920 ||
-        KRWRead64(_exactWriteTemplate, 0xd8) != 0x33c0 ||
-        KRWRead32(_exactWriteTemplate, 0xec) != 406 ||
-        KRWRead32(_exactWriteTemplate, 0xbcc) != 126 ||
-        KRWRead32(_exactWriteTemplate, 0xbd0) != 0x3000 ||
-        KRWRead32(_exactWriteTemplate, 0x6600) != 97 ||
-        KRWRead32(_exactWriteTemplate, 0x6734) != 98 ||
-        KRWRead32(_exactWriteTemplate, 0x6d38) != 103 ||
-        KRWRead32(_exactWriteTemplate, 0x6e6c) != 104 ||
-        KRWRead32(_exactWriteTemplate, 0x6fa0) != 165 ||
-        KRWRead32(_exactWriteTemplate, 0x70d4) != 166 ||
-        KRWRead32(_exactWriteTemplate, 0x6638) != 0 ||
-        KRWRead32(_exactWriteTemplate, 0x676c) != 0 ||
-        KRWRead32(_exactWriteTemplate, 0x6d70) != 0 ||
-        KRWRead32(_exactWriteTemplate, 0x6ea4) != 0 ||
-        KRWRead32(_exactWriteTemplate, 0x6fd8) != 0 ||
-        KRWRead32(_exactWriteTemplate, 0x710c) != 0 ||
-        KRWRead32(_exactWriteTemplate, 0x71dc) != 0x675 ||
-        KRWRead32(_exactWriteTemplate, 0x71e0) != 0 ||
-        KRWRead32(_exactWriteTemplate, 0x71e4) != 0x676 ||
-        KRWRead32(_exactWriteTemplate, 0x71e8) != 0 ||
-        KRWRead64(_exactWriteTemplate, 0x5158) != 0xf8) {
+    if (_exactWriteTemplate.length != _profile->exactWriteTemplateSize ||
+        !_exactWriteLayoutReady) {
         _exactScratchReady = NO;
         return [self fail:@"write64_exact template scalar mismatch"
                          code:29 error:error];
@@ -787,16 +757,21 @@ static BOOL UsesH12NativeReadCarrier(const KRWTargetProfile *profile) {
     const uint32_t callerProcedureLowPlane = h18ExactLayout ? 163 : 165;
     const uint32_t callerProcedureHighPlane =
         callerProcedureLowPlane + 1;
+    const NSUInteger *maps = _exactWriteLayout.mapFileOffsets;
     BOOL patched =
-        KRWWrite32(model, 0x6638, (uint32_t)context) &&
-        KRWWrite32(model, 0x676c, (uint32_t)(context >> 32)) &&
-        KRWWrite32(model, 0x6d70, (uint32_t)procedure) &&
-        KRWWrite32(model, 0x6ea4, (uint32_t)(procedure >> 32)) &&
-        KRWWrite32(model, 0x6fd8, (uint32_t)procedure) &&
-        KRWWrite32(model, 0x710c, (uint32_t)(procedure >> 32)) &&
-        KRWWrite32(model, 0x6fa0, callerProcedureLowPlane) &&
-        KRWWrite32(model, 0x70d4, callerProcedureHighPlane) &&
-        KRWWrite64(model, 0x5158, 0);
+        KRWWrite32(model, maps[0] + 0x9c, (uint32_t)context) &&
+        KRWWrite32(model, maps[1] + 0x9c,
+                   (uint32_t)(context >> 32)) &&
+        KRWWrite32(model, maps[2] + 0x9c, (uint32_t)procedure) &&
+        KRWWrite32(model, maps[3] + 0x9c,
+                   (uint32_t)(procedure >> 32)) &&
+        KRWWrite32(model, maps[4] + 0x9c, (uint32_t)procedure) &&
+        KRWWrite32(model, maps[5] + 0x9c,
+                   (uint32_t)(procedure >> 32)) &&
+        KRWWrite32(model, maps[4] + 0x64, callerProcedureLowPlane) &&
+        KRWWrite32(model, maps[5] + 0x64,
+                   callerProcedureHighPlane) &&
+        KRWWrite64(model, _exactWriteLayout.loadControlFileOffset, 0);
     if (!patched) {
         _exactScratchReady = NO;
         return [self fail:@"write64_exact model patch failed"
