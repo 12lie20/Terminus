@@ -94,10 +94,12 @@ typedef struct {
 }
 
 - (BOOL)supportsStableSocketCarrier {
-    return _profile && _profile->socketPIDHashDescriptor != 0 &&
-        _profile->socketApertureCountPointer != 0 &&
-        _profile->socketApertureTablePointer != 0 &&
-        _profile->socketDebug != 0;
+    return _target.family != KRWANEFamilyUnknown &&
+        _target.socketCompatible &&
+        _target.socketPIDHashDescriptor != 0 &&
+        _target.socketApertureCountPointer != 0 &&
+        _target.socketApertureTablePointer != 0 &&
+        _target.socketDebug != 0;
 }
 
 - (BOOL)isStableSocketCarrierActive {
@@ -122,7 +124,7 @@ typedef struct {
 
 - (BOOL)installStableSocketCarrierWithError:(NSError **)error {
     if (!self.ready || ![self supportsStableSocketCarrier]) {
-        return [self fail:@"socket carrier requires verified profile addresses"
+        return [self fail:@"socket carrier requires a verified derived layout"
                          code:89 error:error];
     }
 
@@ -254,7 +256,7 @@ typedef struct {
             // page table. Walk three entries and accept a physical-aperture
             // alias only if the app's marker reads back from that address.
             uint64_t descriptor = 0;
-            if (!readWord(_profile->socketPIDHashDescriptor + self.slide,
+            if (!readWord(_target.socketPIDHashDescriptor + self.slide,
                           &descriptor, @"process hash descriptor")) break;
             unsigned shift = (unsigned)((descriptor >> 48) & 0xff);
             if (shift < 32 || shift > 63) {
@@ -311,7 +313,7 @@ typedef struct {
                 break;
             }
             uint64_t paptTable = 0;
-            if (!readPointer(_profile->socketApertureTablePointer + self.slide,
+            if (!readPointer(_target.socketApertureTablePointer + self.slide,
                              &paptTable, @"physical-aperture table")) break;
             KRWPAPTRange rangeStorage[16] = {0};
             KRWPAPTRange *rangeCache = rangeStorage;
@@ -396,7 +398,7 @@ typedef struct {
                 if (!rangeCountKnown) {
                     uint64_t countPointer = 0, countWord = 0;
                     if (!readPointer(
-                            _profile->socketApertureCountPointer + self.slide,
+                            _target.socketApertureCountPointer + self.slide,
                             &countPointer, @"physical-aperture range count") ||
                         !readWord(countPointer, &countWord,
                                   @"physical-aperture live range count"))
@@ -468,7 +470,7 @@ typedef struct {
             uint64_t flagsAndIdeal = 0, socketDebug = 0;
             if (!readWord(socketAddress + 0xf0, &flagsAndIdeal,
                           @"receive buffer flags") ||
-                !readWord(_profile->socketDebug + self.slide,
+                !readWord(_target.socketDebug + self.slide,
                           &socketDebug, @"socket debug setting")) break;
             if ((uint32_t)socketDebug != 0 ||
                 ((uint32_t)flagsAndIdeal & 0x104) != 0x104 ||
@@ -562,7 +564,7 @@ typedef struct {
             __sync_synchronize();
 
             // The app cannot address this kernel scratch cell directly.
-            // Its 64-byte reserved span is inside the profile's writable
+            // Its 64-byte reserved span is inside the derived writable
             // scratch window. The socket reads and later restores exactly
             // the first eight bytes without another ANE call.
             scratchAddress = self.reversibleScratchBase;

@@ -313,9 +313,11 @@ static BOOL KRWDirectLoadClonedModel(
     NSString *_lastUnloadFailure;
     NSURL *_modelDirectory;
     NSData *_cloneMLIR;
+    NSData *_legacyCloneMLIR;
     unsigned int _qos;
     NSUInteger _sequence;
     BOOL _useH12CloneTransport;
+    BOOL _cloneDialectResolved;
     BOOL _stopReadRetriesAfterObservedStore;
     BOOL _started;
 }
@@ -329,12 +331,11 @@ static BOOL KRWDirectLoadClonedModel(
     }
 }
 
-- (BOOL)startForTargetProfile:(const KRWTargetProfile *)profile
-                        error:(NSError **)error {
+- (BOOL)startForTarget:(const KRWTarget *)target error:(NSError **)error {
     @synchronized (self) {
         if (_started) return YES;
-        if (!profile) {
-            if (error) *error = KRWTransportError(1, @"missing target profile");
+        if (!target) {
+            if (error) *error = KRWTransportError(1, @"missing derived target");
             return NO;
         }
 
@@ -380,9 +381,12 @@ static BOOL KRWDirectLoadClonedModel(
         }
 
         _useH12CloneTransport =
-            profile->readCarrierKind == KRWReadCarrierNativeH12;
+            target->readCarrierKind == KRWReadCarrierNativeH12;
         _cloneMLIR = _useH12CloneTransport ?
-            KRWH12CloneMLIR(profile->legacyMPSDialect) : nil;
+            KRWH12CloneMLIR(NO) : nil;
+        _legacyCloneMLIR = _useH12CloneTransport ?
+            KRWH12CloneMLIR(YES) : nil;
+        _cloneDialectResolved = NO;
         if (_useH12CloneTransport) {
             SEL modelWithConstants =
                 NSSelectorFromString(@"modelAtURL:key:mpsConstants:");
@@ -393,7 +397,7 @@ static BOOL KRWDirectLoadClonedModel(
             if (![(id)_modelClass respondsToSelector:modelWithConstants] ||
                 ![_client respondsToSelector:compileSelector] ||
                 ![_client respondsToSelector:connectionSelector] ||
-                !_cloneMLIR) {
+                !_cloneMLIR || !_legacyCloneMLIR) {
                 if (error) *error = KRWTransportError(
                     20, @"H12 compiler-clone transport unavailable");
                 return NO;
@@ -681,18 +685,6 @@ static BOOL KRWDirectLoadClonedModel(
 
     SEL modelSelector =
         NSSelectorFromString(@"modelAtURL:key:mpsConstants:");
-    NSString *compileKey = [NSString stringWithFormat:
-        @"krw-h12-clone-compile-%@", uuid];
-    id compileModel = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
-        (id)_modelClass, modelSelector, packageURL, compileKey,
-        @"krw-h12-clone-constants");
-    if (!compileModel) {
-        [fileManager removeItemAtURL:packageURL error:nil];
-        if (error) *error = KRWTransportError(
-            25, @"failed to create H12 compiler-clone model");
-        return nil;
-    }
-
     NSDictionary *compileOptions = @{
         @"kANEFModelType": @"kANEFModelANECIR",
         @"kANEFCompilerOptionsFilenameKey": @"compiler_options.plist",
@@ -700,24 +692,54 @@ static BOOL KRWDirectLoadClonedModel(
         @"kANEFTargetArchitectureKey": @"h12",
         @"kANEFRetainModelsWithoutSourceURLKey": @YES,
     };
-    NSError *compileError = nil;
     SEL compileSelector =
         NSSelectorFromString(@"compileModel:options:qos:error:");
-    BOOL compiled = ((BOOL (*)(id, SEL, id, NSDictionary *, unsigned int,
-                               NSError **))objc_msgSend)(
-        _client, compileSelector, compileModel, compileOptions, _qos,
-        &compileError);
-    NSDictionary *attributes = KRWSafeValue(compileModel, @"modelAttributes");
-    id compiledInputObject = attributes[@"CompiledInputSourceFileName"];
-    NSString *compiledInput =
-        [compiledInputObject isKindOfClass:NSURL.class]
+    NSArray<NSData *> *dialects = _cloneDialectResolved ?
+        @[_cloneMLIR] : @[_cloneMLIR, _legacyCloneMLIR];
+    NSError *compileError = nil;
+    id compileModel = nil;
+    NSString *compiledInput = nil;
+    for (NSUInteger dialect = 0; dialect < dialects.count; ++dialect) {
+        NSData *candidate = dialects[dialect];
+        if (dialect != 0 &&
+            ![candidate writeToURL:mlirURL options:NSDataWritingAtomic
+                             error:&compileError]) {
+            break;
+        }
+        NSString *compileKey = [NSString stringWithFormat:
+            @"krw-h12-clone-compile-%lu-%@",
+            (unsigned long)dialect, uuid];
+        compileModel = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
+            (id)_modelClass, modelSelector, packageURL, compileKey,
+            @"krw-h12-clone-constants");
+        if (!compileModel) {
+            compileError = KRWTransportError(
+                25, @"failed to create H12 compiler-clone model");
+            continue;
+        }
+        compileError = nil;
+        BOOL compiled = ((BOOL (*)(id, SEL, id, NSDictionary *,
+                                   unsigned int, NSError **))objc_msgSend)(
+            _client, compileSelector, compileModel, compileOptions, _qos,
+            &compileError);
+        NSDictionary *attributes =
+            KRWSafeValue(compileModel, @"modelAttributes");
+        id compiledInputObject = attributes[@"CompiledInputSourceFileName"];
+        compiledInput = [compiledInputObject isKindOfClass:NSURL.class]
             ? [(NSURL *)compiledInputObject path]
             : ([compiledInputObject isKindOfClass:NSString.class]
                 ? compiledInputObject : nil);
-    if (!compiled || compiledInput.length == 0) {
+        if (compiled && compiledInput.length != 0) {
+            _cloneMLIR = candidate;
+            _cloneDialectResolved = YES;
+            break;
+        }
+        compiledInput = nil;
+    }
+    if (compiledInput.length == 0) {
         [fileManager removeItemAtURL:packageURL error:nil];
         if (error) *error = compileError ?: KRWTransportError(
-            26, @"H12 compiler service did not return a clone path");
+            26, @"H12 compiler did not return a clone path");
         return nil;
     }
 

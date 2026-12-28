@@ -1,7 +1,7 @@
 #import "krw.h"
 #import "hwx_layout.h"
 #import "krw_util.h"
-#import "target_profile.h"
+#import "target.h"
 #import "transport.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -25,7 +25,7 @@ typedef struct {
     KRWWritePrimitive write;
 } KRWPrimitivePair;
 
-// Offsets are bytes from the profile-owned 0x3000-byte kernel scratch range.
+// Offsets are bytes from the derived 0x3000-byte kernel scratch range.
 // Read and exact-write code share these cells, so one definition keeps their
 // bounds checks and object layouts synchronized.
 static const uint64_t KRWScratchChildAOffset = 0x800ULL;
@@ -36,6 +36,7 @@ static const uint64_t KRWReadEnvelopeOffset = 0x2750ULL;
 static const uint64_t KRWReversibleScratchOffset = 0x2810ULL;
 static const uint64_t KRWReversibleScratchSpan = 0x40ULL;
 static const uint64_t KRWExactBindSentinelVectorOffset = 0x2880ULL;
+static const uint32_t KRWExactBindVectorOffset = 0x160U;
 
 // One temporary ANE read session. Socket setup uses it to inspect kernel-owned
 // objects without rebuilding and restoring the complete read carrier for each
@@ -97,7 +98,7 @@ typedef struct {
     BOOL _zeroMapLayoutReady;
     BOOL _maximumWriteLayoutReady;
     BOOL _exactWriteLayoutReady;
-    const KRWTargetProfile *_profile;
+    KRWTarget _target;
     KRWPrimitivePair _primitives;
     BOOL _exactScratchReady;
     BOOL _exactDescriptorVectorNeedsRepair;

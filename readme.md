@@ -1,11 +1,11 @@
 # Terminus
 
 Terminus uses the Apple Neural Engine (ANE) to establish kernel access on iOS
-27.0 through 27.2.1. Exact machine/build profiles supply the required kernel
-addresses. When a profile contains verified socket addresses, initialization
-builds one persistent socket carrier and later reads and writes load no ANE
-models. Every target exposes the same serialized buffer API. Terminus has no
-runtime dependency on another kernel access project.
+27.0 through 27.2.1. It derives the required addresses from the exact running
+kernelcache. It does not contain a machine/build profile table. Compatible
+kernel address bands use one persistent socket carrier, so later reads and
+writes load no ANE models. Every target exposes the same serialized buffer
+API. Terminus has no runtime dependency on another kernel access project.
 It has been tested on the device/build pairs listed below.
 iOS 26.x and iOS 18.x are not susceptible to this bug.
 
@@ -14,8 +14,8 @@ RemoteCall access to and interaction with SpringBoard.
 
 ## Device support
 
-Support is tied to an exact device and OS build, not an iOS version alone.
-Terminus has been tested on these device/build pairs:
+Terminus checks support from the kernelcache and ANE interface at runtime. The
+following device/build pairs have completed separate hardware validation:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
@@ -28,26 +28,24 @@ Terminus has been tested on these device/build pairs:
 | iPhone 18 Pro (`iPhone19,2`) | 27.0.1 | `24A446` |
 | iPhone Duo (`iPhone19,4`) | 27.1 | `24A94425` |
 
-Bringing up a target means deriving its kernel addresses, scratch and copyout
-layout, ANE subtype and plane geometry, then adapting native HWX carriers and
-validating their reads, writes and cleanup on hardware. Derivation records are
-kept in [device_profiles](device_profiles/), with the supporting profile and
-model-building helpers in [tools](tools/).
+Bringing up a target means validating its derived kernel addresses, scratch,
+copyout layout, ANE family and carrier behavior on hardware. Historical
+records are kept in [device_profiles](device_profiles/) as regression fixtures.
+The app does not load them.
 
-The kernel profile tool now finds the moving globals from instruction flow,
-Mach-O sections and chained pointers in the exact kernelcache. It then checks
-the result against a confirmed device record. The runtime HWX parser resolves
+The runtime kernel resolver finds moving globals from instruction flow, Mach-O
+sections and chained pointers in the exact kernelcache. The HWX parser resolves
 read, zero, maximum-write and exact-write patch locations from model symbols,
 relocations and graph structure. The write path contains no fixed model file
-offsets.
+offsets. The remaining ANE family constants describe carrier behavior, not a
+device or OS build.
 
-Those details can differ between devices on the same release and between
-builds for the same device. Model admission varies as well: some targets load
-precompiled carriers directly, while others require a compiler-created clone.
-Profiles and models are never assumed portable, and unknown combinations fail
-before ANE initialization.
+Those details can differ between devices and builds. Model admission varies as
+well: some ANE families load precompiled carriers directly, while H12 uses a
+compiler-created clone. Unknown kernel signatures or ANE family combinations
+fail before ANE initialization.
 
-The `iPhone19,2` / `24A446` profile is runtime-validated on iPhone 18 Pro. Its
+The `iPhone19,2` / `24A446` path is runtime-validated on iPhone 18 Pro. Its
 `arm64e.x1` kernel layout, H18 carrier planes, scratch window, kernel buffer
 I/O, and acknowledged bulk session were all verified on the exact build.
 
@@ -75,7 +73,7 @@ state before returning to the caller. The public API in
 [krw.h](sources/krw/krw.h) has one read function and one write function.
 `krw_init` selects and activates the carrier. `krw_kreadbuf` and
 `krw_kwritebuf` then accept unaligned byte ranges that can cross kernel pages.
-Callers do not select profiles or carriers, and the public API exposes no
+Callers do not select targets or carriers, and the public API exposes no
 session modes. Carrier-specific operations used by the bundled demo are private.
 The optional logger receives lifecycle status and final errors in memory.
 Terminus does not emit a record for each kernel operation or persist kernel
@@ -102,10 +100,11 @@ runs do not measure long-term reliability. The iPhone SE socket route uses
 addresses verified in its exact kernelcache.
 
 An iPhone 11 Pro Max (`iPhone12,5`) on `24B156` also passed the complete
-standalone path. A cold run recovered KASLR and reached the socket carrier
-within 24 seconds. Setup verified a socket read, a socket write, readback,
-restoration and queue normalization. Background cleanup then restored the
-queue and stopped the session without rebooting the device.
+standalone path. A profile-free cold run downloaded the exact kernelcache,
+derived its runtime layout, recovered KASLR and reached the socket carrier.
+A second launch used only the same-boot derived cache and reached the same
+active read/write state. Background cleanup restored the queue and stopped the
+session without rebooting the device.
 
 ### How the stable carrier works
 
@@ -139,10 +138,14 @@ least 12 distinct return addresses and twice the runner-up's support.
 This is the repository's sole KASLR resolver. On a cold run, Terminus uses the
 vendored `libgrabkernel2` path to download the current machine/build
 kernelcache from Apple's firmware CDN and caches it under the app's Caches
-directory. A bundled `kernelcache.<profile>` or `kernelcache` resource can be
-used for offline runs. In either case the resolver checks the kernel UUID (or
-the running `kern.version` when UUID access is restricted) and then checks the
-static kernel base against the exact Terminus target profile.
+directory. A bundled `kernelcache.<machine>-<build>` or `kernelcache` resource
+can be used for offline runs. In either case the resolver checks the kernel
+UUID, or the running `kern.version` when UUID access is restricted. It then
+derives the complete target descriptor from that verified image.
+
+Terminus stores the recovered slide and derived layout only for the current
+boot. It binds that cache to the device boot time and boot session identifier.
+A reboot invalidates the cache and forces a new derivation.
 
 The LZFSE disclosure is fixed in iOS 27.3. Terminus's supported 27.0 through
 27.2.1 builds remain in range; a fixed build fails closed after the trigger

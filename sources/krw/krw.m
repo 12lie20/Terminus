@@ -125,16 +125,92 @@ static BOOL BootBindingMatches(NSDictionary<NSString *, id> *cached,
     return matched;
 }
 
-static BOOL ValidSlideFields(const KRWTargetProfile *profile,
+static BOOL ValidSlideFields(const KRWTarget *target,
                              uint64_t slide,
-                             uint64_t base,
-                             uint64_t imageSize) {
-    if (!profile) return NO;
+                             uint64_t base) {
+    if (!target) return NO;
     uint64_t expectedBase = 0;
-    return !__builtin_add_overflow(profile->staticKernelBase, slide,
+    return !__builtin_add_overflow(target->staticKernelBase, slide,
                                    &expectedBase) &&
         slide && slide < 0x100000000ULL && !(slide & 0x3fff) &&
-        base == expectedBase && imageSize == profile->imageSize;
+        base == expectedBase;
+}
+
+static NSDictionary<NSString *, NSNumber *> *KernelLayoutRecord(
+    const KRWKernelLayout *layout) {
+    if (!layout) return nil;
+    return @{
+        @"static_kernel_base": @(layout->staticKernelBase),
+        @"image_size": @(layout->imageSize),
+        @"trace_ring_base": @(layout->traceRingBase),
+        @"trace_ring_counter": @(layout->traceRingCounter),
+        @"scratch_base": @(layout->scratchBase),
+        @"scratch_size": @(layout->scratchSize),
+        @"host_control": @(layout->hostVMInfo64ControlBase),
+        @"host_data": @(layout->hostVMInfo64DataBase),
+        @"host_size": @(layout->hostVMInfo64Size),
+        @"socket_pid_hash": @(layout->socketPIDHashDescriptor),
+        @"socket_aperture_count": @(layout->socketApertureCountPointer),
+        @"socket_aperture_table": @(layout->socketApertureTablePointer),
+        @"socket_debug": @(layout->socketDebug),
+        @"bulk_control": @(layout->bulkReadControlBase),
+        @"bulk_data": @(layout->bulkReadDataBase),
+        @"ack_control": @(layout->bulkReadAckControlBase),
+        @"ack_data": @(layout->bulkReadAckDataBase),
+        @"ane_generation": @(layout->aneGeneration),
+    };
+}
+
+static BOOL KernelLayoutValue(NSDictionary *record,
+                              NSString *key,
+                              uint64_t *value) {
+    NSNumber *number = [record[key] isKindOfClass:NSNumber.class] ?
+        record[key] : nil;
+    if (!number) return NO;
+    *value = number.unsignedLongLongValue;
+    return YES;
+}
+
+static BOOL KernelLayoutFromRecord(NSDictionary *record,
+                                   KRWKernelLayout *layout) {
+    if (![record isKindOfClass:NSDictionary.class] || !layout) return NO;
+    memset(layout, 0, sizeof(*layout));
+    uint64_t aneGeneration = 0;
+    BOOL loaded =
+        KernelLayoutValue(record, @"static_kernel_base",
+                          &layout->staticKernelBase) &&
+        KernelLayoutValue(record, @"image_size", &layout->imageSize) &&
+        KernelLayoutValue(record, @"trace_ring_base",
+                          &layout->traceRingBase) &&
+        KernelLayoutValue(record, @"trace_ring_counter",
+                          &layout->traceRingCounter) &&
+        KernelLayoutValue(record, @"scratch_base", &layout->scratchBase) &&
+        KernelLayoutValue(record, @"scratch_size", &layout->scratchSize) &&
+        KernelLayoutValue(record, @"host_control",
+                          &layout->hostVMInfo64ControlBase) &&
+        KernelLayoutValue(record, @"host_data",
+                          &layout->hostVMInfo64DataBase) &&
+        KernelLayoutValue(record, @"host_size",
+                          &layout->hostVMInfo64Size) &&
+        KernelLayoutValue(record, @"socket_pid_hash",
+                          &layout->socketPIDHashDescriptor) &&
+        KernelLayoutValue(record, @"socket_aperture_count",
+                          &layout->socketApertureCountPointer) &&
+        KernelLayoutValue(record, @"socket_aperture_table",
+                          &layout->socketApertureTablePointer) &&
+        KernelLayoutValue(record, @"socket_debug", &layout->socketDebug) &&
+        KernelLayoutValue(record, @"bulk_control",
+                          &layout->bulkReadControlBase) &&
+        KernelLayoutValue(record, @"bulk_data",
+                          &layout->bulkReadDataBase) &&
+        KernelLayoutValue(record, @"ack_control",
+                          &layout->bulkReadAckControlBase) &&
+        KernelLayoutValue(record, @"ack_data",
+                          &layout->bulkReadAckDataBase) &&
+        KernelLayoutValue(record, @"ane_generation", &aneGeneration) &&
+        aneGeneration <= UINT32_MAX;
+    layout->aneGeneration = (uint32_t)aneGeneration;
+    return loaded;
 }
 
 @interface KRWContext (PrimitiveDispatch)
@@ -213,7 +289,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
 @implementation KRWContext
 
-#pragma mark - Lifecycle and profile
+#pragma mark - Lifecycle and target
 
 - (instancetype)initWithLogger:(krw_log_block_t _Nullable)logger {
     self = [super init];
@@ -243,11 +319,11 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     uint64_t base = 0;
     uint64_t scratchEnd = 0;
     uint64_t reservedEnd = 0;
-    if (!_profile || self.scratchAddress == 0 ||
+    if (_target.family == KRWANEFamilyUnknown || self.scratchAddress == 0 ||
         __builtin_add_overflow(self.scratchAddress,
                                KRWReversibleScratchOffset, &base) ||
         __builtin_add_overflow(self.scratchAddress,
-                               _profile->scratchSize, &scratchEnd) ||
+                               _target.scratchSize, &scratchEnd) ||
         __builtin_add_overflow(base, KRWReversibleScratchSpan, &reservedEnd) ||
         reservedEnd > scratchEnd ||
         KRWReadEnvelopeOffset + sizeof(uint64_t) >
@@ -274,7 +350,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         URLByAppendingPathComponent:@"krw-slide-cache.plist"];
 }
 
-- (NSURL *)kernelcacheCacheURL {
+- (NSURL *)kernelcacheCacheURLForMachine:(NSString *)machine
+                                    build:(NSString *)build {
     NSURL *caches = [[[NSFileManager defaultManager]
         URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask]
         firstObject];
@@ -284,15 +361,17 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                               withIntermediateDirectories:YES
                                                attributes:nil
                                                     error:nil];
-    NSString *name = [NSString stringWithFormat:@"kernelcache.%@.im4p",
-        KRWTargetProfileName(_profile)];
+    NSString *name = [NSString stringWithFormat:@"kernelcache.%@-%@.im4p",
+        machine, build];
     return [directory URLByAppendingPathComponent:name];
 }
 
-- (NSString *)bundledKernelcachePath {
+- (NSString *)bundledKernelcachePathForMachine:(NSString *)machine
+                                          build:(NSString *)build {
     NSArray<NSString *> *names = @[
-        [NSString stringWithFormat:@"kernelcache.%@",
-            KRWTargetProfileName(_profile)],
+        [NSString stringWithFormat:@"kernelcache.%@-%@", machine, build],
+        [NSString stringWithFormat:@"kernelcache.%@-%@",
+            machine.lowercaseString, build],
         @"kernelcache",
     ];
     for (NSString *name in names) {
@@ -333,7 +412,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
 - (void)storeSlide:(uint64_t)slide
                base:(uint64_t)base
-          imageSize:(uint64_t)imageSize
+             layout:(const KRWKernelLayout *)layout
             machine:(NSString *)machine
               build:(NSString *)build
             binding:(NSDictionary<NSString *, id> *)binding {
@@ -341,15 +420,18 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         [self emit:@"KASLR cache unavailable without a stable boot binding"];
         return;
     }
+    NSDictionary *kernelLayout = KernelLayoutRecord(layout);
+    if (!kernelLayout) {
+        [self emit:@"KASLR cache unavailable without a derived kernel layout"];
+        return;
+    }
     NSMutableDictionary<NSString *, id> *record = [@{
-        @"schema": @1,
+        @"schema": @2,
         @"machine": machine,
         @"build": build,
-        @"profile": KRWTargetProfileName(_profile),
-        @"static_base": @(_profile->staticKernelBase),
         @"slide": @(slide),
         @"runtime_base": @(base),
-        @"image_size": @(imageSize),
+        @"kernel_layout": kernelLayout,
     } mutableCopy];
     [record addEntriesFromDictionary:binding];
     NSURL *url = self.slideCacheURL;
@@ -393,15 +475,15 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
     uint32_t sourceSubtype = KRWRead32(data, 8);
     if (KRWRead32(data, 0) != 0xbeefface || KRWRead32(data, 4) != 0x80 ||
-        !_profile->hwxCPUSubtype ||
-        (sourceSubtype != 7 && sourceSubtype != _profile->hwxCPUSubtype)) {
+        !_target.hwxCPUSubtype ||
+        (sourceSubtype != 7 && sourceSubtype != _target.hwxCPUSubtype)) {
         [self fail:[NSString stringWithFormat:@"template %@ header mismatch", name]
               code:10 error:error];
         return nil;
     }
-    if (sourceSubtype != _profile->hwxCPUSubtype) {
+    if (sourceSubtype != _target.hwxCPUSubtype) {
         NSMutableData *retargeted = [data mutableCopy];
-        if (!KRWWrite32(retargeted, 8, _profile->hwxCPUSubtype)) {
+        if (!KRWWrite32(retargeted, 8, _target.hwxCPUSubtype)) {
             [self fail:[NSString stringWithFormat:
                 @"template %@ architecture retarget failed", name]
                   code:10 error:error];
@@ -413,23 +495,25 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 }
 
 - (BOOL)loadTemplates:(NSError **)error {
-    if (!_profile) return [self fail:@"target profile is not selected"
-                                code:10 error:error];
+    if (_target.family == KRWANEFamilyUnknown) {
+        return [self fail:@"runtime target is not resolved"
+                         code:10 error:error];
+    }
     BOOL nativeRead =
-        _profile->readCarrierKind == KRWReadCarrierNativeH12;
+        _target.readCarrierKind == KRWReadCarrierNativeH12;
     if (_readTemplate && _writeTemplate && _exactWriteTemplate &&
         _zeroTemplate && _zeroMapLayoutReady &&
         _maximumWriteLayoutReady && _exactWriteLayoutReady &&
         ((nativeRead && _nativeReadLayoutReady) ||
          (!nativeRead && _genericReadLayoutReady))) return YES;
-    _readTemplate = [self templateNamed:@(_profile->readTemplate)
-                                 length:_profile->readTemplateSize
-                                    sha:@(_profile->readTemplateSHA256)
+    _readTemplate = [self templateNamed:@(_target.readTemplate)
+                                 length:_target.readTemplateSize
+                                    sha:@(_target.readTemplateSHA256)
                                   error:error];
     if (!_readTemplate) return NO;
-    _writeTemplate = [self templateNamed:@(_profile->writeTemplate)
-                                  length:_profile->writeTemplateSize
-                                     sha:@(_profile->writeTemplateSHA256)
+    _writeTemplate = [self templateNamed:@(_target.writeTemplate)
+                                  length:_target.writeTemplateSize
+                                     sha:@(_target.writeTemplateSHA256)
                                    error:error];
     if (!_writeTemplate) return NO;
     // Reuse one 80 KiB write-model buffer. Repeated allocation can enter
@@ -443,14 +527,14 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                          code:26 error:error];
         }
     }
-    _exactWriteTemplate = [self templateNamed:@(_profile->exactWriteTemplate)
-                                       length:_profile->exactWriteTemplateSize
-                                          sha:@(_profile->exactWriteTemplateSHA256)
+    _exactWriteTemplate = [self templateNamed:@(_target.exactWriteTemplate)
+                                       length:_target.exactWriteTemplateSize
+                                          sha:@(_target.exactWriteTemplateSHA256)
                                         error:error];
     if (!_exactWriteTemplate) return NO;
-    _zeroTemplate = [self templateNamed:@(_profile->zeroTemplate)
-                                 length:_profile->zeroTemplateSize
-                                    sha:@(_profile->zeroTemplateSHA256)
+    _zeroTemplate = [self templateNamed:@(_target.zeroTemplate)
+                                 length:_target.zeroTemplateSize
+                                    sha:@(_target.zeroTemplateSHA256)
                                   error:error];
     if (!_zeroTemplate) return NO;
     NSString *layoutError = nil;
@@ -474,8 +558,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     layoutError = nil;
     if (nativeRead) {
         const uint32_t requiredPlanes[KRWHWXNativeReadMapCount] = {
-            _profile->readSinkLowPlane, 251,
-            _profile->readSinkHighPlane, 252,
+            _target.readSinkLowPlane, 251,
+            _target.readSinkHighPlane, 252,
         };
         if (!KRWHWXResolveNativeReadLayout(
                 _readTemplate, requiredPlanes, &_nativeReadLayout,
@@ -492,7 +576,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         memset(&_nativeReadLayout, 0, sizeof(_nativeReadLayout));
         _nativeReadLayoutReady = NO;
         const uint32_t requiredPlanes[KRWHWXGenericReadPlaneCount] = {
-            _profile->readSinkLowPlane, _profile->readSinkHighPlane,
+            _target.readSinkLowPlane, _target.readSinkHighPlane,
             251, 252,
         };
         if (!KRWHWXResolveGenericReadLayout(
@@ -507,7 +591,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
     layoutError = nil;
     if (!KRWHWXResolveZeroMapLayout(
-            _zeroTemplate, _profile->zeroMapCount, &_zeroMapLayout,
+            _zeroTemplate, _target.zeroMapCount, &_zeroMapLayout,
             &layoutError)) {
         return [self fail:[NSString stringWithFormat:
             @"zero HWX layout rejected: %@",
@@ -523,46 +607,43 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     if (self.ready) return YES;
     NSString *machine = SysctlString("hw.machine") ?: @"";
     NSString *build = SysctlString("kern.osversion") ?: @"";
-    _profile = KRWTargetProfileFind(machine, build);
-    if (!_profile) {
-        return [self fail:[NSString stringWithFormat:
-            @"unsupported exact target %@/%@", machine, build]
+    if (!machine.length || !build.length) {
+        return [self fail:@"could not identify the running machine and build"
                          code:11 error:error];
     }
-    [self emit:[NSString stringWithFormat:@"KRW target: %@",
-        KRWTargetProfileName(_profile)]];
-    if (![self loadTemplates:error]) return NO;
 
     NSDictionary<NSString *, id> *binding = CurrentBootBinding();
     NSDictionary<NSString *, id> *cached =
         [NSDictionary dictionaryWithContentsOfURL:self.slideCacheURL];
     uint64_t slide = 0;
     uint64_t base = 0;
-    uint64_t imageSize = 0;
     BOOL haveSlide = NO;
-    if ([cached[@"schema"] unsignedIntValue] == 1 &&
+    KRWKernelLayout cachedLayout = {0};
+    if ([cached[@"schema"] unsignedIntValue] == 2 &&
         [cached[@"machine"] isEqualToString:machine] &&
         [cached[@"build"] isEqualToString:build] &&
-        [cached[@"profile"] isEqualToString:KRWTargetProfileName(_profile)] &&
-        [cached[@"static_base"] unsignedLongLongValue] ==
-            _profile->staticKernelBase &&
-        BootBindingMatches(cached, binding)) {
+        BootBindingMatches(cached, binding) &&
+        KernelLayoutFromRecord(cached[@"kernel_layout"], &cachedLayout)) {
         slide = [cached[@"slide"] unsignedLongLongValue];
         base = [cached[@"runtime_base"] unsignedLongLongValue];
-        imageSize = [cached[@"image_size"] unsignedLongLongValue];
-        haveSlide = ValidSlideFields(_profile, slide, base, imageSize);
+        if (KRWTargetConfigure(&cachedLayout, &_target, nil) &&
+            ValidSlideFields(&_target, slide, base)) {
+            haveSlide = YES;
+        }
     }
     if (haveSlide) {
-        [self emit:@"KASLR cache accepted"];
+        [self emit:@"KASLR and derived target cache accepted"];
     } else {
         [self emit:@"KASLR cache miss"];
     }
     if (!haveSlide) {
         const unsigned timeoutSeconds = kKASLRDisclosureTimeoutSeconds;
 
-        NSString *kernelcachePath = self.bundledKernelcachePath;
+        NSString *kernelcachePath =
+            [self bundledKernelcachePathForMachine:machine build:build];
         BOOL bundled = kernelcachePath.length != 0;
-        NSURL *cacheURL = self.kernelcacheCacheURL;
+        NSURL *cacheURL =
+            [self kernelcacheCacheURLForMachine:machine build:build];
         BOOL preexistingCache = !bundled &&
             [NSFileManager.defaultManager fileExistsAtPath:cacheURL.path];
         if (bundled) {
@@ -589,8 +670,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             }
 
             [self emit:[NSString stringWithFormat:
-                @"KASLR disclosure starting (profile=%@, timeout=%u seconds)",
-                KRWTargetProfileName(_profile), timeoutSeconds]];
+                @"KASLR disclosure and target derivation starting "
+                 "(timeout=%u seconds)", timeoutSeconds]];
             status = kslide_resolve(kernelcachePath.fileSystemRepresentation,
                 writableDirectory.fileSystemRepresentation,
                 timeoutSeconds, KSLideLogToContext, (__bridge void *)self,
@@ -611,41 +692,54 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         }
         slide = result.slide;
         base = result.runtimeKernelBase;
-        imageSize = _profile->imageSize;
-        if (result.staticKernelBase != _profile->staticKernelBase) {
-            return [self fail:@"KASLR kernelcache base does not match target profile"
+        NSString *targetError = nil;
+        if (!KRWTargetConfigure(&result.kernelLayout, &_target,
+                                &targetError)) {
+            return [self fail:[NSString stringWithFormat:
+                @"kernelcache target derivation failed: %@",
+                targetError ?: @"unknown derived target failure"]
                              code:13 error:error];
         }
-        if (!ValidSlideFields(_profile, slide, base, imageSize)) {
-            return [self fail:@"KASLR disclosure fields fail the target profile"
+        if (result.staticKernelBase != _target.staticKernelBase ||
+            !ValidSlideFields(&_target, slide, base)) {
+            return [self fail:@"KASLR fields disagree with the derived target"
                              code:13 error:error];
         }
-        [self storeSlide:slide base:base imageSize:imageSize machine:machine
-                   build:build binding:binding];
+        [self storeSlide:slide base:base layout:&result.kernelLayout
+                 machine:machine build:build binding:binding];
         self.slide = slide;
         self.runtimeKernelBase = base;
         [self emit:@"KASLR resolved; preparing kernel access"];
     }
 
+    if (_target.family == KRWANEFamilyUnknown) {
+        return [self fail:@"runtime target derivation did not complete"
+                         code:13 error:error];
+    }
+    [self emit:[NSString stringWithFormat:
+        @"KRW target derived: %@ (%@/%@)",
+        KRWTargetFamilyName(&_target), machine, build]];
+    if (![self loadTemplates:error]) return NO;
+
     uint64_t scratch = 0;
     uint64_t staticScratchEnd = 0;
-    if (__builtin_add_overflow(_profile->scratchBase, slide, &scratch) ||
-        __builtin_add_overflow(_profile->scratchBase, _profile->scratchSize,
+    if (__builtin_add_overflow(_target.scratchBase, slide, &scratch) ||
+        __builtin_add_overflow(_target.scratchBase, _target.scratchSize,
                                &staticScratchEnd) ||
-        !KRWIsCanonicalKernelAddress(scratch) || _profile->scratchSize < 0x3000) {
+        !KRWIsCanonicalKernelAddress(scratch) || _target.scratchSize < 0x3000) {
         return [self fail:@"scratch address overflow" code:14 error:error];
     }
-    uint64_t staticTop = _profile->staticKernelBase + imageSize;
-    if (_profile->traceRingBase < _profile->staticKernelBase ||
-        _profile->traceRingBase + 0x18000 > staticTop ||
-        _profile->scratchBase < _profile->staticKernelBase ||
+    uint64_t staticTop = _target.staticKernelBase + _target.imageSize;
+    if (_target.traceRingBase < _target.staticKernelBase ||
+        _target.traceRingBase + 0x18000 > staticTop ||
+        _target.scratchBase < _target.staticKernelBase ||
         staticScratchEnd > staticTop) {
-        return [self fail:@"pinned kernel addresses outside measured BootKC"
+        return [self fail:@"derived kernel addresses exceed measured BootKC"
                          code:15 error:error];
     }
 
     NSError *transportError = nil;
-    if (![_transport startForTargetProfile:_profile error:&transportError]) {
+    if (![_transport startForTarget:&_target error:&transportError]) {
         return [self fail:transportError.localizedDescription
                          code:16 error:error];
     }
@@ -654,8 +748,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     self.runtimeKernelBase = base;
     self.scratchAddress = scratch;
     self.ready = YES;
-    const BOOL isH12 = (_profile->readCarrierKind == KRWReadCarrierNativeH12);
-    const BOOL usesComposedExact = _profile->transientZeroWrite;
+    const BOOL isH12 = (_target.readCarrierKind == KRWReadCarrierNativeH12);
+    const BOOL usesComposedExact = _target.transientZeroWrite;
     if (usesComposedExact && !isH12) {
         // H18 uses its validated zero carrier followed by the unsigned-max
         // carrier. It does not need the direct exact-write scratch graph.

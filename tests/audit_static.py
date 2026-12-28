@@ -27,19 +27,18 @@ def main() -> None:
     for name, digest in TEMPLATES.items():
         assert hashlib.sha256((RESOURCES / name).read_bytes()).hexdigest() == digest
 
-    profiles = read(KRW / "target_profile.m")
-    for machine, build in (
-        ("iPad16,1", "24B156"),
-        ("iPhone12,1", "24B156"),
-        ("iPhone12,3", "24B156"),
-        ("iPhone12,5", "24B156"),
-        ("iPhone12,8", "24B156"),
-        ("iPhone12,8", "24A446"),
-        ("iPhone19,2", "24A446"),
-        ("iPhone19,4", "24A94425"),
+    target = read(KRW / "target.m")
+    kernel_layout = read(ROOT / "sources" / "kaslr" / "kernel_layout.c")
+    assert not (KRW / "target_profile.h").exists()
+    assert not (KRW / "target_profile.m").exists()
+    assert "KRWTargetConfigure" in target
+    assert "KRWTargetProfileFind" not in target
+    for exact_identity in (
+        "iPad16,1", "iPhone12,1", "iPhone12,3", "iPhone12,5",
+        "iPhone12,8", "iPhone19,2", "iPhone19,4",
+        "24A446", "24B156", "24A94425",
     ):
-        assert f'"{machine}"' in profiles
-        assert f'"{build}"' in profiles
+        assert exact_identity not in target
 
     public = read(KRW / "krw.h")
     private_api = read(KRW / "krw_private.h")
@@ -84,6 +83,7 @@ def main() -> None:
     assert "DEVELOPMENT_TEAM" not in project
     assert "preflight.m in Sources" not in project
     assert "kaslr_slide.c in Sources" in project
+    assert "kernel_layout.c in Sources" in project
     assert "leak.c in Sources" in project
     assert "grabkernel.m in Sources" in project
     assert "krw_ane_read.m in Sources" in project
@@ -115,9 +115,12 @@ def main() -> None:
     assert "socketCarrierReadAtAddress" in socket
     assert "socketCarrierWriteAtAddress" in socket
     assert "SocketTargetForProfile" not in socket
-    assert "socketPIDHashDescriptor" in profiles
-    assert "readCarrierKind" in profiles
-    assert "startForTargetProfile" in transport
+    assert "socketPIDHashDescriptor" in kernel_layout
+    assert "readCarrierKind" in target
+    assert "startForTarget:" in transport
+    assert "KRWTargetProfileFind" not in implementation + transport + target
+    assert "target_profile" not in project
+    assert "device_profiles" not in project
     assert "KRWNeedsH12CloneTransport" not in transport
     assert "runProofWithError" not in implementation
     assert "runBulkProbeWithError" not in implementation
@@ -147,8 +150,8 @@ def main() -> None:
         "0x6fa0", "0x70d4", "0x5158",
     ):
         assert frozen_offset not in ane_write
-    assert (ROOT / "tools" / "kernel_profile.py").exists()
-    assert (ROOT / "tools" / "hwx_profile.py").exists()
+    assert (ROOT / "tools" / "kernel_layout.py").exists()
+    assert (ROOT / "tools" / "hwx_layout.py").exists()
     assert (ROOT / "device_profiles" / "hwx-layouts.json").exists()
     assert "NSProcessInfo" not in engine
     assert "KRW_SEED_SLIDE" not in engine
@@ -156,7 +159,7 @@ def main() -> None:
     assert "KRW_BOOT_SESSION" not in engine
     assert "KRWAPICleanupContext" in api
     assert "cleanup incomplete" in api
-    assert '"24C65"' not in profiles
+    assert '"24C65"' not in target
     assert "krw-load-journal.txt" not in transport
     assert "KRWAppendLoadJournal" not in transport
     assert "beginBufferedJournal" not in transport_header

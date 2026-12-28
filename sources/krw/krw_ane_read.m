@@ -11,13 +11,13 @@ _Static_assert(sizeof(vm_statistics64_data_t) == 0x1a0,
 _Static_assert(HOST_VM_INFO64_COUNT == 0x68,
                "24B156 HOST_VM_INFO64 count changed");
 
-static BOOL UsesComposedExactWrite(const KRWTargetProfile *profile) {
-    return profile && profile->transientZeroWrite;
+static BOOL UsesComposedExactWrite(const KRWTarget *target) {
+    return target && target->transientZeroWrite;
 }
 
-static BOOL UsesH12NativeReadCarrier(const KRWTargetProfile *profile) {
-    return profile &&
-        profile->readCarrierKind == KRWReadCarrierNativeH12;
+static BOOL UsesH12NativeReadCarrier(const KRWTarget *target) {
+    return target &&
+        target->readCarrierKind == KRWReadCarrierNativeH12;
 }
 
 static NSData *HostVMInfo64Copy(NSUInteger calls,
@@ -40,14 +40,14 @@ static NSData *HostVMInfo64Copy(NSUInteger calls,
     return [NSData dataWithBytes:&stats length:sizeof(stats)];
 }
 
-static BOOL H12NativeReadCarrierMatchesProfile(
+static BOOL H12NativeReadCarrierMatchesTarget(
     NSData *source,
-    const KRWTargetProfile *profile,
+    const KRWTarget *target,
     const KRWHWXNativeReadLayout *layout) {
-    if (!profile || !layout || !layout->vectorCapacityRecords) return NO;
+    if (!target || !layout || !layout->vectorCapacityRecords) return NO;
     const uint32_t expectedPlanes[KRWHWXNativeReadMapCount] = {
-        profile->readSinkLowPlane, 251,
-        profile->readSinkHighPlane, 252,
+        target->readSinkLowPlane, 251,
+        target->readSinkHighPlane, 252,
     };
     uint32_t groupSymbol = 0;
     for (NSUInteger index = 0;
@@ -72,11 +72,11 @@ static BOOL H12NativeReadCarrierMatchesProfile(
 
 static BOOL PatchH12NativeReadCarrier(NSData *source,
                                       NSMutableData *model,
-                                      const KRWTargetProfile *profile,
+                                      const KRWTarget *target,
                                       const KRWHWXNativeReadLayout *layout,
                                       uint64_t relay,
                                       uint64_t context) {
-    if (!H12NativeReadCarrierMatchesProfile(source, profile, layout)) {
+    if (!H12NativeReadCarrierMatchesTarget(source, target, layout)) {
         return NO;
     }
     uint32_t assignments[KRWHWXNativeReadMapCount] = {
@@ -93,16 +93,16 @@ static BOOL PatchH12NativeReadCarrier(NSData *source,
     return YES;
 }
 
-static BOOL GenericReadCarrierMatchesProfile(
+static BOOL GenericReadCarrierMatchesTarget(
     NSData *source,
-    const KRWTargetProfile *profile,
+    const KRWTarget *target,
     const KRWHWXGenericReadLayout *layout) {
-    if (!source || !profile || !layout ||
+    if (!source || !target || !layout ||
         layout->sourceRunLength < KRWHWXGenericReadPromotedMapCount ||
         !layout->vectorCapacityRecords ||
         layout->commonInputIndex >= layout->vectorCapacityRecords ||
-        profile->readSinkLowPlane == UINT32_MAX ||
-        profile->readSinkHighPlane != profile->readSinkLowPlane + 1) {
+        target->readSinkLowPlane == UINT32_MAX ||
+        target->readSinkHighPlane != target->readSinkLowPlane + 1) {
         return NO;
     }
 
@@ -171,14 +171,14 @@ static BOOL GenericReadCarrierMatchesProfile(
 static BOOL PatchGenericReadCarrier(
     NSData *source,
     NSMutableData *model,
-    const KRWTargetProfile *profile,
+    const KRWTarget *target,
     const KRWHWXGenericReadLayout *layout,
     uint64_t relay,
     uint64_t context) {
-    if (!GenericReadCarrierMatchesProfile(source, profile, layout)) return NO;
+    if (!GenericReadCarrierMatchesTarget(source, target, layout)) return NO;
 
     const uint32_t promotedPlanes[KRWHWXGenericReadPromotedMapCount] = {
-        profile->readSinkLowPlane, profile->readSinkHighPlane,
+        target->readSinkLowPlane, target->readSinkHighPlane,
     };
     const uint32_t promotedAssignments[KRWHWXGenericReadPromotedMapCount] = {
         (uint32_t)relay, (uint32_t)(relay >> 32),
@@ -248,28 +248,28 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     uint64_t f = self.scratchAddress;
     uint64_t childA = f + KRWScratchChildAOffset;
     uint64_t childB = f + KRWScratchChildBOffset;
-    const BOOL h12NativeReadCarrier = UsesH12NativeReadCarrier(_profile);
+    const BOOL h12NativeReadCarrier = UsesH12NativeReadCarrier(&_target);
     uint64_t aux = f + KRWScratchAuxOffset;
-    uint64_t counter = _profile->traceRingCounter + self.slide;
+    uint64_t counter = _target.traceRingCounter + self.slide;
     uint64_t envelope = address - 0x40;
     uint64_t scratchEnd = 0;
     uint64_t staticScratchEnd = 0;
     uint64_t readEnd = 0;
     uint64_t childEnd = 0;
     const BOOL hasPostObjectLink =
-        _profile->readPostObjectLinkOffset != 0;
+        _target.readPostObjectLinkOffset != 0;
     const BOOL resetTraceCounter =
-        !__builtin_add_overflow(_profile->scratchBase,
-                                _profile->scratchSize,
+        !__builtin_add_overflow(_target.scratchBase,
+                                _target.scratchSize,
                                 &staticScratchEnd) &&
-        _profile->scratchBase < _profile->traceRingCounter &&
-        staticScratchEnd > _profile->traceRingBase;
+        _target.scratchBase < _target.traceRingCounter &&
+        staticScratchEnd > _target.traceRingBase;
     if (h12NativeReadCarrier) {
         uint64_t relay = 0;
         uint64_t relayEnd = 0;
-        if (__builtin_add_overflow(_profile->hostVMInfo64DataBase,
+        if (__builtin_add_overflow(_target.hostVMInfo64DataBase,
                                    self.slide, &relay) ||
-            __builtin_add_overflow(relay, _profile->hostVMInfo64Size,
+            __builtin_add_overflow(relay, _target.hostVMInfo64Size,
                                    &relayEnd) ||
             __builtin_add_overflow(relay, 0x28ULL, &aux) ||
             aux + 0x4c > relayEnd) {
@@ -278,13 +278,13 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         }
     }
     if (hasPostObjectLink &&
-        ((_profile->readPostObjectLinkOffset & 7) != 0 ||
-         _profile->readPostObjectLinkOffset >
+        ((_target.readPostObjectLinkOffset & 7) != 0 ||
+         _target.readPostObjectLinkOffset >
              KRWReadAuxLinkOffset - 2 * sizeof(uint64_t))) {
-        return [self fail:@"profile read post-object pair is outside the forged context"
+        return [self fail:@"target read post-object pair is outside the forged context"
                          code:31 error:error];
     }
-    if (__builtin_add_overflow(f, _profile->scratchSize, &scratchEnd) ||
+    if (__builtin_add_overflow(f, _target.scratchSize, &scratchEnd) ||
         __builtin_add_overflow(f, 0x2758ULL, &readEnd) ||
         __builtin_add_overflow(f, 0x6faULL, &childEnd) ||
         readEnd > scratchEnd || childEnd > scratchEnd) {
@@ -298,7 +298,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         if (_readContextEnvelope != envelope) {
             if (hasPostObjectLink) {
                 uint64_t postObjectLink =
-                    f + _profile->readPostObjectLinkOffset;
+                    f + _target.readPostObjectLinkOffset;
                 if (![self composedWrite64AtAddress:
                         postObjectLink + sizeof(uint64_t)
                                                value:envelope
@@ -312,7 +312,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         return YES;
     }
 
-    // Profiles that still place scratch in the graphics trace tail reset its
+    // Targets that still place scratch in the graphics trace tail reset its
     // index first. H11 uses kernel linker padding, so it must not mutate that
     // unrelated live trace state. Only fields proven reachable from the
     // ca6d24 success path are written after this point.
@@ -342,7 +342,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
                                        value:0x100 error:error]) return NO;
     }
     if (hasPostObjectLink) {
-        uint64_t postObjectLink = f + _profile->readPostObjectLinkOffset;
+        uint64_t postObjectLink = f + _target.readPostObjectLinkOffset;
         if (![self composedWrite64AtAddress:postObjectLink
                                        value:aux error:error]) return NO;
         if (![self composedWrite64AtAddress:postObjectLink + sizeof(uint64_t)
@@ -364,15 +364,15 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     if (!self.ready && ![self initializeWithError:error]) return NO;
     if (![self prepareReadContextForTarget:address error:error]) return NO;
     const BOOL h12NativeReadCarrier =
-        UsesH12NativeReadCarrier(_profile);
+        UsesH12NativeReadCarrier(&_target);
     if ((h12NativeReadCarrier &&
          (!_nativeReadLayoutReady ||
-          !H12NativeReadCarrierMatchesProfile(
-              _readTemplate, _profile, &_nativeReadLayout))) ||
+          !H12NativeReadCarrierMatchesTarget(
+              _readTemplate, &_target, &_nativeReadLayout))) ||
         (!h12NativeReadCarrier &&
          (!_genericReadLayoutReady ||
-          !GenericReadCarrierMatchesProfile(
-              _readTemplate, _profile, &_genericReadLayout)))) {
+          !GenericReadCarrierMatchesTarget(
+              _readTemplate, &_target, &_genericReadLayout)))) {
         return [self fail:@"read template scalar mismatch" code:32 error:error];
     }
 
@@ -380,12 +380,12 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     uint64_t control = 0;
     uint64_t relayEnd = 0;
     uint64_t imageEnd = 0;
-    if (__builtin_add_overflow(_profile->hostVMInfo64DataBase, self.slide,
+    if (__builtin_add_overflow(_target.hostVMInfo64DataBase, self.slide,
                                &relay) ||
-        __builtin_add_overflow(_profile->hostVMInfo64ControlBase, self.slide,
+        __builtin_add_overflow(_target.hostVMInfo64ControlBase, self.slide,
                                &control) ||
-        __builtin_add_overflow(relay, _profile->hostVMInfo64Size, &relayEnd) ||
-        __builtin_add_overflow(self.runtimeKernelBase, _profile->imageSize,
+        __builtin_add_overflow(relay, _target.hostVMInfo64Size, &relayEnd) ||
+        __builtin_add_overflow(self.runtimeKernelBase, _target.imageSize,
                                &imageEnd) ||
         relay < 0x48 || relayEnd > imageEnd || control < self.runtimeKernelBase ||
         control + 0x18 > imageEnd) {
@@ -399,12 +399,12 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     // Both callers place the returned halves at +0x48/+0x90. Capture all six
     // potentially touched 8-byte words below.
     uint64_t forgedReadSink = relay;
-    uint32_t readSinkLowPlane = _profile->readSinkLowPlane;
-    uint32_t readSinkHighPlane = _profile->readSinkHighPlane;
+    uint32_t readSinkLowPlane = _target.readSinkLowPlane;
+    uint32_t readSinkHighPlane = _target.readSinkHighPlane;
     if (readSinkHighPlane != readSinkLowPlane + 1 ||
         (h12NativeReadCarrier ? readSinkLowPlane != 235 :
          (readSinkLowPlane != 235 && readSinkLowPlane != 237))) {
-        return [self fail:@"profile read sink planes are unsupported"
+        return [self fail:@"target read sink planes are unsupported"
                          code:34 error:error];
     }
 
@@ -412,14 +412,14 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     BOOL patched = NO;
     if (h12NativeReadCarrier) {
         // The exact-build carrier must keep four m00 records adjacent. The
-        // profile match above also rejects the unsafe immediate-frame
+        // target match above also rejects the unsafe immediate-frame
         // 87/88/103/104 layout.
         patched = PatchH12NativeReadCarrier(
-            _readTemplate, model, _profile, &_nativeReadLayout,
+            _readTemplate, model, &_target, &_nativeReadLayout,
             forgedReadSink, self.scratchAddress);
     } else {
         patched = PatchGenericReadCarrier(
-            _readTemplate, model, _profile, &_genericReadLayout,
+            _readTemplate, model, &_target, &_genericReadLayout,
             forgedReadSink, self.scratchAddress);
     }
     if (!patched) return [self fail:@"read model patch failed" code:34 error:error];
@@ -508,7 +508,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     NSError *resetCurrentError = nil;
     NSError *resetLastError = nil;
     const BOOL needsAsyncReadSettle =
-        readSinkLowPlane == 237 || UsesComposedExactWrite(_profile);
+        readSinkLowPlane == 237 || UsesComposedExactWrite(&_target);
     // H18 completes the read program asynchronously after loadModelData
     // returns. H12 also showed late +0xa0/+0xa8/+0xc0 stores after its
     // first composed restore batch. Waiting before any restore prevents
@@ -520,10 +520,10 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
          i < sizeof(restoreOffsets) / sizeof(restoreOffsets[0]); ++i) {
         NSUInteger offset = restoreOffsets[i];
         NSError *oneError = nil;
-        // Profiles without a safe direct-exact graph restore the owned
+        // Targets without a safe direct-exact graph restore the owned
         // relay through the bounded composed carrier. H18 alone needs
         // the batch visibility settle below.
-        BOOL composedExact = UsesComposedExactWrite(_profile);
+        BOOL composedExact = UsesComposedExactWrite(&_target);
         BOOL oneRestored =
                 composedExact ?
             [self composedWrite64AtAddress:relay + offset
@@ -547,7 +547,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
     relayRestored = HostVMInfo64Copy(1, &hostReturn, &hostCount);
     restoreVerified = restoreIssued && relayRestored &&
         RelayBytesEqual(relayBefore, relayRestored,
-                        _profile->hostVMInfo64Size);
+                        _target.hostVMInfo64Size);
     // A completed read can republish owned lanes after the first restore
     // batch. Compare the snapshot, reapply only differing 8-byte words, and
     // bound the retry count.
@@ -577,7 +577,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
             relayRestored = HostVMInfo64Copy(1, &hostReturn, &hostCount);
             restoreVerified = relayRestored &&
                 RelayBytesEqual(relayBefore, relayRestored,
-                                _profile->hostVMInfo64Size);
+                                _target.hostVMInfo64Size);
         }
     }
     resetCurrent = [self zero64AtAddress:control + 8
@@ -611,7 +611,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
             HostVMInfo64Copy(1, &hostReturn, &hostCount) : nil;
         restoreVerified = refreshFreezeCurrent && relayRearmedCheck &&
             RelayBytesEqual(relayRearmed, relayRearmedCheck,
-                            _profile->hostVMInfo64Size);
+                            _target.hostVMInfo64Size);
 
         // Leave the shared cache in its normal, unfrozen state even when
         // the comparison failed.

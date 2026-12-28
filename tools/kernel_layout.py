@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive kernel addresses from a raw fileset kernelcache."""
+"""Derive a kernel layout from a raw fileset kernelcache."""
 
 from __future__ import annotations
 

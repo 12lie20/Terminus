@@ -25,7 +25,7 @@
   "dynamic_layout_runtime_validation": {
     "date": "2026-12-27",
     "device": "iPhone12,5 / 24B156",
-    "result": "All HWX patch locations resolved from the sealed models. Terminus reached the persistent socket READY state, then background cleanup reported KRW stopped."
+    "result": "A cold launch derived the complete kernel layout from the exact kernelcache and all HWX patch locations from the sealed models without loading a device record. A second launch accepted the same-boot derived cache. Both launches reached persistent socket READY, and background cleanup released the carrier."
   },
   "evidence": {
     "graphics_data_base": "0xfffffff00afbeae8",
@@ -65,10 +65,10 @@
   ],
   "notes": [
     "Kernelcache extracted from the iPhone12,3/iPhone12,5 27.2.1 24B156 restore IPSW member kernelcache.release.iphone12: IM4P sha256 5f5e7db89f2a73b796f1793c44b692fce8f3f97e875253dc35daf5760f268584, decoded fileset 67,862,528 bytes.",
-    "This image is NOT the iPhone12,1 24B156 image (31bfa6e4...): kernel text run is +0x10000 and IOMobileGraphicsFamily __DATA is +0x10380. Every address here was derived with tools/target_profile.py from this fileset.",
+    "This image is NOT the iPhone12,1 24B156 image (31bfa6e4...): kernel text run is +0x10000 and IOMobileGraphicsFamily __DATA is +0x10380. Every address here was derived with tools/kernel_layout.py from this fileset.",
     "iPhone12,3 and iPhone12,5 use the same kernelcache.release.iphone12 member in the combined 24B156 restore IPSW.",
     "Socket globals were resolved by matching the complete proc_find, physical-aperture lookup and sbappendstream instruction sequences against the verified iPhone12,8 implementation, then checking all cross-references in this kernelcache.",
-    "Bulk read/ack slots are the only inferred fields: the whole kernel __DATA run is the 12,1 layout shifted by 0x10000 (verified at __bss end, hostVMInfo64, scratch and image size), so the slots are shifted the same way. The temporary setup read session exercised these slots successfully on iPhone12,5 hardware."
+    "The runtime resolver derives the host, bulk-read and acknowledgement backing arrays from chained pointers. The results match this reference, and the setup reader exercised the arrays successfully on iPhone12,5 hardware."
   ],
   "runtime_validated": true,
   "runtime_validation": {
@@ -77,12 +77,12 @@
     "kaslr": "V2 PASS attempt 1, slide 0x3a56c000, base 0xfffffff041578000, image 0x3ff8000",
     "kread_oracle": "0xfffffff044720400 -> 0xd503201f14000a2d, byte-identical to the offline file at 0xfffffff00a1b4400",
     "proof": "KRW PROOF PASS total_ms=281216; KWRITE 0xfffffff04531b813 size=0xd unaligned=1 cross_qword=1 neighbors=preserved restore=exact",
-    "scratch_ready": "EXACT_SCRATCH READY writes=82, scratch 0xfffffff045319000 (= profile base + slide)"
+    "scratch_ready": "EXACT_SCRATCH READY writes=82, scratch 0xfffffff045319000 (= derived base + slide)"
   },
   "socket_runtime_validation": {
     "date": "2026-12-27",
     "device": "iPhone12,5 / 24B156",
-    "initialization": "Fresh KASLR disclosure and persistent socket carrier reached READY within 24 seconds.",
+    "initialization": "A cold launch downloaded the exact kernelcache, derived every runtime address, recovered the slide and reached persistent socket READY.",
     "self_test": "Socket read, write, readback, scratch restoration and queue normalization passed before ANE shutdown.",
     "teardown": "App background cleanup restored the receive queue, released the carrier and returned success without rebooting the device."
   },
