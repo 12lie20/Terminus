@@ -2,12 +2,20 @@ name: Build IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - 'experimental/iphone17-4-24B156'
 
 jobs:
   build:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
+
+      - name: Verify experimental A18 templates
+        run: |
+          echo "87ded250e2962d0ca0831c8c9eb0a189481e6522b9f509feba7fcc4625a0ad91  resources/read_s9_template.hwx" | shasum -a 256 -c -
+          echo "9c04e4cff00cd8635cbf1cb25544193eb613a52d53461d7d3206fe166ff65cfe  resources/zero_s9_template.hwx" | shasum -a 256 -c -
 
       - name: Build unsigned app
         run: |

@@ -124,6 +124,16 @@ The LZFSE disclosure is fixed in iOS 27.3. Terminus's supported 27.0 through
 stops returning pages.
 
 
+
+## Experimental iPhone 16 Plus profile
+
+This fork contains a statically-derived profile for `iPhone17,4` on build
+`24B156`, plus subtype-9 HWX resources. The A18 carrier route has **not**
+been runtime-validated on this device. A successful IPA build confirms only
+that the app compiles and packages its resources; it does not prove the
+kernel read/write primitive works. Do not run exploit or write tests on this
+experimental profile until the carrier has been independently validated.
+
 ## Credits
 
 - [0xjohnny](https://x.com/0xjohnny) for developing the ANE kernel exploit.
