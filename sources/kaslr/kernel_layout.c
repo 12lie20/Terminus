@@ -410,7 +410,7 @@ static bool KRWBranchTarget(uint64_t pc, uint32_t instruction,
 {
     if ((instruction & 0xfc000000u) != 0x94000000u) return false;
     const int64_t immediate = KRWSignExtend(
-        instruction & 0x03ffffffu, 26) << 2;
+        instruction & 0x03ffffffu, 26) * 4;
     *target = pc + (uint64_t)immediate;
     return true;
 }

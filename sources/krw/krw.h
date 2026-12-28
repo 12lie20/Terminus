@@ -29,6 +29,9 @@ typedef struct {
 FOUNDATION_EXPORT int krw_init(krw_log_block_t _Nullable logger);
 
 /// Restores kernel state owned by the session and releases its resources.
+/// Call this before the process exits. The socket carrier uses an app-backed
+/// receive-queue header until this function restores the six kernel queue
+/// words. Closing that socket first can panic the kernel.
 FOUNDATION_EXPORT int krw_deinit(void);
 
 /// Copies `size` bytes from mapped kernel virtual address `kaddr` into the

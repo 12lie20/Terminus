@@ -2,6 +2,7 @@
 
 import hashlib
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,11 +62,21 @@ def main() -> None:
     ):
         assert removed not in runtime + target + transport
 
-    subprocess.run([
-        "clang", "-std=gnu17", "-Wall", "-Wextra", "-Werror",
-        "-fsyntax-only", "-I", str(ROOT / "sources" / "kaslr"),
-        str(ROOT / "sources" / "kaslr" / "kernel_layout.c"),
-    ], check=True)
+    with tempfile.TemporaryDirectory(prefix="terminus-layout-tests-") as temp:
+        binary = Path(temp) / "runtime-layout-tests"
+        subprocess.run([
+            "clang", "-std=gnu17", "-fobjc-arc",
+            "-Wall", "-Wextra", "-Werror",
+            "-framework", "Foundation",
+            "-I", str(KRW),
+            "-I", str(ROOT / "sources" / "kaslr"),
+            str(ROOT / "tests" / "runtime_layout_tests.m"),
+            str(KRW / "hwx_layout.m"),
+            str(KRW / "target.m"),
+            str(ROOT / "sources" / "kaslr" / "kernel_layout.c"),
+            "-o", str(binary),
+        ], check=True)
+        subprocess.run([str(binary), str(ROOT / "resources")], check=True)
     print("PASS")
 
 

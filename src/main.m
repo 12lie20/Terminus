@@ -273,6 +273,12 @@ static NSString *SystemValue(const char *name)
     return YES;
 }
 
+- (void)applicationWillTerminate:(UIApplication *)application
+{
+    (void)application;
+    krw_deinit();
+}
+
 @end
 
 
