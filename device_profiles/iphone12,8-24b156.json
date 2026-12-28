@@ -10,10 +10,6 @@
     "image_size": "0x3f50000",
     "scratch_base": "0xfffffff00ad05000",
     "scratch_size": "0x3000",
-    "socket_aperture_count_pointer": "0xfffffff007c631b8",
-    "socket_aperture_table_pointer": "0xfffffff007c631c0",
-    "socket_debug": "0xfffffff00acc0038",
-    "socket_pid_hash_descriptor": "0xfffffff00acff058",
     "static_kernel_base": "0xfffffff00700c000",
     "text_exec_base": "0xfffffff00a110000",
     "text_exec_probe_size": "0x100000",
@@ -23,18 +19,12 @@
   "ane_interface": "com.apple.driver.AppleH11ANEInterface",
   "ane_interface_sha256": "3eeab79a353c47351b524cdfece82454b5de57cece5552f90fdb314b920246e1",
   "build": "24B156",
-  "dynamic_reference_exceptions": [
-    "trace_ring_base",
-    "trace_ring_counter"
-  ],
   "evidence": {
     "ane_interface_version": "10.102.4",
     "bulk_fixup_base": "0xfffffff007004000 (flavor-3/5 backing stores resolve 0x8000 below __TEXT vmaddr)",
     "hwx_cpu_subtype": 3,
     "image_boundary": "__LINKINFO begins at 0xfffffff00af5c000",
     "iphone12_1_ane_interface_sha256": "3eeab79a353c47351b524cdfece82454b5de57cece5552f90fdb314b920246e1",
-    "physical_aperture_signature": "0xfffffff00a9886dc",
-    "pid_hash_signature": "0xfffffff00a665d40",
     "read_context_planes": [
       251,
       252
@@ -44,8 +34,6 @@
       236
     ],
     "scratch_derivation": "final page-aligned 0x3000 bytes of kernel __DATA linker padding; __bss ends 0xfffffff00ad04db8 and the writable segment ends 0xfffffff00ad08000",
-    "socket_debug_string_reference": "0xfffffff00a6edc2c",
-    "trace_profile_override": "The H12 runtime does not use the graphics ring. The active profile keeps two inert writable padding words below scratch, so dynamic reference checks exclude only the two trace fields.",
     "write_sink_planes": [
       91,
       92

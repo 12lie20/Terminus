@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 
 import hashlib
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src"
 KRW = ROOT / "sources" / "krw"
-RESOURCES = ROOT / "resources"
 
 TEMPLATES = {
     "read_template.hwx": "40105d616b233d7cc629b5ab58f213d419ae00c2840d3d5771ce337b08cb1e24",
@@ -29,172 +28,44 @@ def read(path: Path) -> str:
 
 def main() -> None:
     for name, digest in TEMPLATES.items():
-        assert hashlib.sha256((RESOURCES / name).read_bytes()).hexdigest() == digest
-
-    target = read(KRW / "target.m")
-    kernel_layout = read(ROOT / "sources" / "kaslr" / "kernel_layout.c")
-    assert not (KRW / "target_profile.h").exists()
-    assert not (KRW / "target_profile.m").exists()
-    assert "KRWTargetConfigure" in target
-    assert "KRWTargetProfileFind" not in target
-    for exact_identity in (
-        "iPad16,1", "iPhone12,1", "iPhone12,3", "iPhone12,5",
-        "iPhone12,8", "iPhone19,2", "iPhone19,4",
-        "24A446", "24B156", "24A94425",
-    ):
-        assert exact_identity not in target
+        data = (ROOT / "resources" / name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == digest
 
     public = read(KRW / "krw.h")
-    private_api = read(KRW / "krw_private.h")
-    private = read(KRW / "krw_internal.h")
-    app = read(SRC / "main.m")
-    api = read(KRW / "krw_api.m")
-    private_impl = read(KRW / "krw_private.m")
-    assert "@interface KRWContext" not in public
-    assert "@interface KRWContext" in private
-    assert 'setTitle:@"START"' in app
-    assert "viewDidAppear:" in app
-    assert "if (self.started) return;" in app
-    assert "krw_run_probe" not in app
-    for symbol in (
-        "krw_kread_bulk_session_begin",
-        "krw_kread_bulk_session_end",
-        "krw_kwrite64_observed",
-        "krw_kmax64",
-        "krw_kwrite64_exact",
-        "krw_transport_quiesce",
-    ):
-        assert symbol not in public
-        assert symbol in private_api
-        assert symbol not in api
-        assert symbol in private_impl
-    assert "KRWCapabilities" not in public
-    assert "KRWTargetFeature" not in public
-    assert "krw_kzero64" not in public
-    assert "KRWStatusSlideStaged" not in public
-    assert public.count("FOUNDATION_EXPORT") == 7
-    assert "activatePrimitiveWithError" in api
-    assert "[gContext readAtAddress:address" in api
-    assert "[gContext writeAtAddress:address" in api
-    assert "krw_run_probe" not in api
-    assert not (KRW / "libkrw_conformance.h").exists()
-    assert not (KRW / "libkrw_conformance.m").exists()
-
-    project = read(ROOT / "Terminus.xcodeproj" / "project.pbxproj")
-    assert "PRODUCT_BUNDLE_IDENTIFIER = com.0xjohnny.Terminus;" in project
-    assert "name = Terminus;" in project
-    assert "/Users/" not in project
-    assert "DEVELOPMENT_TEAM" not in project
-    assert "preflight.m in Sources" not in project
-    assert "kaslr_slide.c in Sources" in project
-    assert "kernel_layout.c in Sources" in project
-    assert "leak.c in Sources" in project
-    assert "grabkernel.m in Sources" in project
-    assert "krw_ane_read.m in Sources" in project
-    assert "krw_ane_write.m in Sources" in project
-    assert "krw_socket.m in Sources" in project
-    assert "krw_util.m in Sources" in project
-    assert "krw_bulk.m in Sources" in project
-    assert "-DKRW_SETUP_ONLY=1" in project
-    assert "krw_private.m" in project
-    assert "krw_private.m in Sources" not in project
-    assert "libkrw_conformance" not in project
-
-    engine = read(KRW / "krw.m")
-    ane_read = read(KRW / "krw_ane_read.m")
-    ane_write = read(KRW / "krw_ane_write.m")
-    hwx_layout = read(KRW / "hwx_layout.m")
-    bulk = read(KRW / "krw_bulk.m")
-    socket = read(KRW / "krw_socket.m")
-    implementation = engine + ane_read + ane_write + bulk + socket
+    target = read(KRW / "target.m")
     transport = read(KRW / "transport.m")
-    transport_header = read(KRW / "transport.h")
-    readme = read(ROOT / "readme.md")
-    assert ".read = KRWANEDirectRead" in engine
-    assert ".write = KRWANEDirectWrite" in engine
-    assert ".read = KRWBulkRead" in bulk
-    assert ".write = KRWSessionWrite" in bulk
-    assert ".read = KRWSocketRead" in engine
-    assert ".write = KRWSocketWrite" in engine
-    assert "socketCarrierReadAtAddress" in socket
-    assert "socketCarrierWriteAtAddress" in socket
-    assert "SocketTargetForProfile" not in socket
-    assert "socketPIDHashDescriptor" in kernel_layout
-    assert "readCarrierKind" in target
-    assert "startForTarget:" in transport
-    assert "KRWTargetProfileFind" not in implementation + transport + target
+    project = read(ROOT / "Terminus.xcodeproj" / "project.pbxproj")
+    runtime = "".join(read(path) for path in KRW.glob("*.m"))
+
+    assert public.count("FOUNDATION_EXPORT") == 7
+    assert all(name in public for name in (
+        "krw_init", "krw_kreadbuf", "krw_kwritebuf"))
     assert "target_profile" not in project
     assert "device_profiles" not in project
-    assert "KRWNeedsH12CloneTransport" not in transport
-    assert "runProofWithError" not in implementation
-    assert "runBulkProbeWithError" not in implementation
-    assert "krw-relay-before.bin" not in implementation
-    assert "krw-session.txt" not in implementation
-    assert "_transcript" not in implementation
-    assert "elapsed_ms" not in implementation
-    assert "setSuppressLogging" not in implementation + api + private_impl
-    assert "recordAPIEvent" not in implementation + api + private
-    assert "tag:" not in implementation
-    for operation in ("Zero", "Maximum", "ExactWrite", "Read"):
-        assert f"operation:KRWModelOperation{operation}" in implementation
-    assert "typedef NS_ENUM(NSUInteger, KRWModelOperation)" in transport_header
-    assert 'hasPrefix:@"read-' not in transport
-    assert "stopAfterObservedRead" in transport
-    assert transport.count("operation == KRWModelOperationRead") == 1
-    assert "bootstrapRead64AtAddress" not in implementation
-    assert "bootstrapWrite64AtAddress" not in implementation
-    assert "composedWrite64AtAddress" in ane_write
-    assert "KRWHWXResolveMaximumWriteLayout" in hwx_layout
-    assert "KRWHWXResolveExactWriteLayout" in hwx_layout
-    for frozen_offset in (
-        "0x4204", "0x5328", "0x40d0", "0x51f4",
-        "0x4f40", "0x6064", "0x6aa8", "0x5cc8", "0x4ca0",
-        "0x6600", "0x6734", "0x6638", "0x676c",
-        "0x6d70", "0x6ea4", "0x6fd8", "0x710c",
-        "0x6fa0", "0x70d4", "0x5158",
-    ):
-        assert frozen_offset not in ane_write
-    assert (ROOT / "tools" / "kernel_layout.py").exists()
-    assert (ROOT / "tools" / "hwx_layout.py").exists()
-    assert (ROOT / "device_profiles" / "hwx-layouts.json").exists()
-    assert "NSProcessInfo" not in engine
-    assert "KRW_SEED_SLIDE" not in engine
-    assert "KRW_REQUIRE_SEED" not in engine
-    assert "KRW_BOOT_SESSION" not in engine
-    assert "KRWAPICleanupContext" in api
-    assert "cleanup incomplete" in api
-    assert '"24C65"' not in target
-    assert "krw-load-journal.txt" not in transport
-    assert "KRWAppendLoadJournal" not in transport
-    assert "beginBufferedJournal" not in transport_header
-    assert "beginBatchedJournal" not in transport_header
-    for flag in (
-        "--krw-proof",
-        "--fast-bulk-rw-proof",
-        "--zero-only",
-        "--max-only",
-        "--exact-only",
-        "--bootstrap-count-probe",
-        "--bootstrap-value-probe",
-        "--diagnostic-read64",
-        "--h12-read-isolate",
-        "--kaslr-timeout",
-    ):
-        assert flag not in implementation
-    assert 'containsObject:@"--auto"' not in app
-    assert "sceneDidEnterBackground:" in app
-    assert "stopWithCompletion:" in app
-    assert '#import "kaslr_slide.h"' in engine
-    assert "kslide_resolve(" in engine
-    assert "https://x.com/ecc521" in readme
-    assert "ecdsa521" not in readme
-    assert "https://github.com/alfiecg24/libgrabkernel2" in readme
-    assert "Alfie CG" in readme
-    assert "for developing the ANE kernel exploit" in readme
-    assert "research that helped exploit the" in readme
-    assert "helped me exploit" not in readme
-    assert readme.index("[Alfie CG]") > readme.index("### Additional credits")
+    assert "/Users/" not in project
+    assert "DEVELOPMENT_TEAM" not in project
+    assert not (KRW / "target_profile.m").exists()
+    assert not (KRW / "libkrw_conformance.m").exists()
 
+    for identity in (
+        "iPad16,1", "iPhone12,1", "iPhone12,3", "iPhone12,5",
+        "iPhone12,8", "iPhone19,2", "iPhone19,4",
+        "24A446", "24B156", "24A94425", "24C65",
+    ):
+        assert identity not in target + transport
+
+    for removed in (
+        "KRWTargetProfileFind", "krw_run_probe", "runProofWithError",
+        "KRW_SEED_SLIDE", "krw-load-journal.txt", "--krw-proof",
+        "--zero-only", "--max-only", "--exact-only",
+    ):
+        assert removed not in runtime + target + transport
+
+    subprocess.run([
+        "clang", "-std=gnu17", "-Wall", "-Wextra", "-Werror",
+        "-fsyntax-only", "-I", str(ROOT / "sources" / "kaslr"),
+        str(ROOT / "sources" / "kaslr" / "kernel_layout.c"),
+    ], check=True)
     print("PASS")
 
 

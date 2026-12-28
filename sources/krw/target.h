@@ -89,6 +89,4 @@ FOUNDATION_EXPORT BOOL KRWTargetConfigure(
     KRWTarget *target,
     NSString * _Nullable * _Nullable errorMessage);
 
-FOUNDATION_EXPORT NSString *KRWTargetPlanName(const KRWTarget *target);
-
 NS_ASSUME_NONNULL_END

@@ -277,9 +277,3 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
     *target = configured;
     return YES;
 }
-
-NSString *KRWTargetPlanName(const KRWTarget *target) {
-    if (!target || !target->hwxCPUSubtype) return @"unresolved";
-    if (target->readCarrierKind == KRWReadCarrierNative) return @"native";
-    return target->zeroMapCount == 2 ? @"redirect" : @"single-map";
-}

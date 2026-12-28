@@ -21,7 +21,7 @@ typedef struct {
 } KRWInfo;
 
 /// Initializes one process-wide kernel read/write session. Terminus selects
-/// the usable carrier for the running device and build. A successful return
+/// the usable carrier from the running kernel and ANE. A successful return
 /// guarantees that both buffer functions below are available. Calls are
 /// serialized, so callers can use the API from different threads. A repeated
 /// call returns success when the existing session is ready. After a setup

@@ -1,19 +1,9 @@
 {
   "addresses": {
-    "bulk_read_ack_control_base": "0xfffffff00acd0118",
-    "bulk_read_ack_data_base": "0xfffffff00ad5d7f0",
-    "bulk_read_control_base": "0xfffffff00acd01e0",
-    "bulk_read_data_base": "0xfffffff00ad5d8ec",
     "host_vm_info64_control_base": "0xfffffff00acd00f0",
     "host_vm_info64_data_base": "0xfffffff00ad5d650",
     "host_vm_info64_size": "0x1a0",
     "image_size": "0x3fe8000",
-    "scratch_base": "0xfffffff00ad9d000",
-    "scratch_size": "0x3000",
-    "socket_aperture_count_pointer": "0xfffffff007c7f1b8",
-    "socket_aperture_table_pointer": "0xfffffff007c7f1c0",
-    "socket_debug": "0xfffffff00ad58038",
-    "socket_pid_hash_descriptor": "0xfffffff00ad97058",
     "static_kernel_base": "0xfffffff00700c000",
     "text_exec_base": "0xfffffff00a1a4000",
     "text_exec_probe_size": "0x100000",
@@ -23,7 +13,6 @@
   "ane_interface": "com.apple.driver.AppleH11ANEInterface",
   "build": "24B156",
   "evidence": {
-    "dynamic_socket_offsets_runtime_validated": false,
     "graphics_data_base": "0xfffffff00afae768",
     "graphics_data_size": "0x1ca48",
     "host_stats_signature": "0xfffffff00a1ee908",
@@ -39,8 +28,6 @@
       235,
       236
     ],
-    "physical_aperture_signature": "0xfffffff00aa1c6dc",
-    "pid_hash_signature": "0xfffffff00a6f9d40",
     "read_context_planes": [
       251,
       252
@@ -48,7 +35,6 @@
     "read_plane_derivation": "inner SP+0xd0+0x2c+plane*4; cross inner frame 0x2b0 to consumer saved x27 at outer SP+0x1f8 and x19 at outer SP+0x238",
     "scratch_base": "0xfffffff00ad9d000",
     "scratch_derivation": "final page-aligned 0x3000 bytes of kernel __DATA linker padding; __bss ends 0xfffffff00ad9cdb8 and segment ends 0xfffffff00ada0000",
-    "socket_debug_string_reference": "0xfffffff00a781c2c",
     "trace_counter_offset": "0x1ca28",
     "trace_ring_offset": "0x4a28",
     "write_sink_planes": [

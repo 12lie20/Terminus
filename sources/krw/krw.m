@@ -746,8 +746,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                          code:13 error:error];
     }
     [self emit:[NSString stringWithFormat:
-        @"KRW target derived: %@, ANE subtype %u (%@/%@)",
-        KRWTargetPlanName(&_target), hwxCPUSubtype, machine, build]];
+        @"KRW target derived: ANE subtype %u (%@/%@)",
+        hwxCPUSubtype, machine, build]];
     if (![self loadTemplates:error]) return NO;
 
     uint64_t scratch = 0;

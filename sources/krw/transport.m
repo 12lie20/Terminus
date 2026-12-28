@@ -66,8 +66,7 @@ static NSData *KRWCloneMLIR(NSString *architecture,
     if (legacyMPSDialect && retargeted.length > 0x1b) {
         uint8_t *bytes = retargeted.mutableBytes;
         if (bytes[0x1b] == 0x1d) {
-            // MPS dialect 1.3.14 (patch varint 0x1d) -> 1.3.13
-            // (0x1b). The 24A446 compiler rejects newer versions.
+            // Older compilers accept MPS patch version 0x1b, not 0x1d.
             bytes[0x1b] = 0x1b;
         }
     }
@@ -129,10 +128,7 @@ static BOOL KRWIsTransientResourceError(NSError *error) {
         [seen addObject:[NSValue valueWithNonretainedObject:cursor]];
         if ([cursor.domain isEqualToString:@"com.apple.appleneuralengine"] &&
             (cursor.code == 54 || cursor.code == 6)) {
-            // 54 is the pinned transient resource error. 6 is the
-            // createProgramInstance refusal observed on 24B156 when the
-            // larger H12 read carrier arrives while zero-carrier programs
-            // are still inside their post-load unload window.
+            // Both codes report temporary program-slot exhaustion.
             return YES;
         }
         id next = cursor.userInfo[NSUnderlyingErrorKey];
@@ -142,9 +138,7 @@ static BOOL KRWIsTransientResourceError(NSError *error) {
 }
 
 static BOOL KRWIsReadPostStoreReject(NSError *error) {
-    // This exact ANE response follows a completed malformed read store on
-    // 24B156. The caller still checks the copied value and relay change,
-    // then restores the relay before accepting the kernel read.
+    // Accept this reject only after the caller verifies and restores the relay.
     return [error.domain isEqualToString:@"com.apple.appleneuralengine"] &&
         error.code == 6 &&
         [error.userInfo[@"_ANEErrorUnderlyingStatus"] isKindOfClass:NSNumber.class] &&
