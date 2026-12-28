@@ -53,6 +53,10 @@ static const KRWTemplate kZeroS6 = {
     "zero_s6_template", 65536,
     "033b23a9b4f4d9cca3fd2621b0ffca87e0aa706f16e91f66a9d2d991206ff931",
 };
+static const KRWTemplate kZeroS9 = {
+    "zero_s9_template", 65536,
+    "9c04e4cff00cd8635cbf1cb25544193eb613a52d53461d7d3206fe166ff65cfe",
+};
 
 static BOOL KRWTargetFail(NSString * _Nullable * _Nullable errorMessage,
                           NSString *message) {
@@ -193,13 +197,17 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             zero = &kZeroH12;
             break;
         case 4:
-            if (!redirectGeometry) break;
-            configured.readCarrierKind = KRWReadCarrierNative;
+            // Later H13 drivers use the legacy stack planes. The generic
+            // read graph supports both geometries; the native H13 graph has
+            // only the redirect-plane maps.
             configured.transientZeroWrite = YES;
             configured.zeroMapCount = 2;
-            configured.cloneArchitecture = "h13";
-            read = &kReadH13;
             zero = &kZeroRedirect;
+            if (redirectGeometry) {
+                configured.readCarrierKind = KRWReadCarrierNative;
+                configured.cloneArchitecture = "h13";
+                read = &kReadH13;
+            }
             break;
         case 5:
             configured.transientZeroWrite = redirectGeometry;
@@ -221,12 +229,12 @@ BOOL KRWTargetConfigure(const KRWKernelLayout *layout,
             zero = redirectGeometry ? &kZeroRedirect : &kZeroGeneric;
             break;
         case 9:
+            // S9 has native one-map and two-map model sets. Geometry chooses
+            // the zero graph, while both read graphs use the same S9 model.
             configured.transientZeroWrite = redirectGeometry;
             configured.zeroMapCount = redirectGeometry ? 2 : 1;
-            if (redirectGeometry) {
-                read = &kReadS9;
-                zero = &kZeroRedirect;
-            }
+            read = &kReadS9;
+            zero = redirectGeometry ? &kZeroRedirect : &kZeroS9;
             break;
         case 10:
         case 11:

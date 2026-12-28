@@ -180,6 +180,7 @@ int main(int argc, const char *argv[]) {
         // target selection.
         const KRWPlanCase cases[] = {
             {"39/3/legacy", YES, 3, NO},
+            {"39/4/legacy", YES, 4, NO},
             {"39/4/redirect", YES, 4, YES},
             {"39/5/legacy", YES, 5, NO},
             {"39/5/redirect", YES, 5, YES},
@@ -187,6 +188,7 @@ int main(int argc, const char *argv[]) {
             {"39/6/redirect", YES, 6, YES},
             {"39/7/legacy", YES, 7, NO},
             {"39/7/redirect", YES, 7, YES},
+            {"39/9/legacy", YES, 9, NO},
             {"39/9/redirect", YES, 9, YES},
             {"42/5/redirect", NO, 5, YES},
             {"42/10/legacy", NO, 10, NO},
